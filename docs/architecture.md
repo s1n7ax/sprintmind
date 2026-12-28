@@ -23,6 +23,7 @@ Sprintmind is one Go binary (`sprintmind`) with an embedded Svelte SPA and a SQL
 | `internal/sandbox`      | bubblewrap command builder                                                            |
 | `internal/agent`        | `Runner` interface; `claude`, `pi` and `fake` implementations                         |
 | `internal/chatgpt`      | Sign in with ChatGPT for ChatGPT accounts; their refresh tokens and access tokens     |
+| `internal/cursor`       | checks Cursor API keys with Cursor and stores them as accounts                        |
 | `internal/orchestrator` | ticket state machine, run queue, concurrency + browser semaphore, accounts, spend, CI |
 | `internal/mcpserver`    | the app MCP server exposing stage tools to runs                                       |
 | `internal/addedmcp`     | MCP servers added in Settings: their secrets, the browser sign-in, the per-run relay   |
@@ -31,7 +32,7 @@ Sprintmind is one Go binary (`sprintmind`) with an embedded Svelte SPA and a SQL
 | `internal/api`          | HTTP JSON API, SSE event stream, static SPA                                           |
 | `web/`                  | Svelte 5 SPA (mobile-first PWA, service worker for push)                              |
 | `skills/`, `agents/`    | built-in skills and subagents, used when no Agent config repo is set                  |
-| `nix/`                  | package, NixOS module, VM test, DigitalOcean image, example host                      |
+| `nix/`                  | package, NixOS module, container of a local server, VM tests, DigitalOcean image, example host |
 | `e2e/`                  | Playwright smoke test against the real binary with fake GitHub and fake agents        |
 
 ## Ticket lifecycle
@@ -77,13 +78,21 @@ A renamed repository: the same loop asks GitHub for the current name of every pr
 
 ## Accounts and platforms
 
-An account (`accounts`) has a kind: `claude` (a Claude Pro/Max subscription token, for Claude runs) or `chatgpt` (a ChatGPT plan, for Pi runs on the ChatGPT plan). Each kind has its own order, and a run picks only among accounts of its kind: the first with quota, preferring one not near its limit. A usage limit marks the account until its reset (an hour when the agent does not say) and the stage runs again on the next account; with every account of the kind at its limit the ticket waits until the earliest reset, and a Manager message says so.
+An account (`accounts`) has a kind: `claude` (a Claude Pro/Max subscription token, for Claude runs), `chatgpt` (a ChatGPT plan, for Pi runs on the ChatGPT plan) or `cursor` (a Cursor API key, for Pi runs on Cursor). Each kind has its own order, and a run picks only among accounts of its kind: the first with quota, preferring one not near its limit. A usage limit marks the account until its reset (an hour when the agent does not say) and the stage runs again on the next account; with every account of the kind at its limit the ticket waits until the earliest reset, and a Manager message says so.
 
-A Pi model value names its platform ([ADR 0017](adr/0017-pi-uses-the-chatgpt-plan-not-the-codex-cli.md)): `chatgpt/<id>` runs OpenAI's `<id>` on the ChatGPT plan (`pi --provider openai --model <id>`); every other value is an OpenRouter id (`--provider openrouter`), so Pi models stored before the ChatGPT plan keep running on OpenRouter. The Model picker (`web/src/components/ModelPicker.svelte`) lists them under their platform: the ChatGPT-plan models (`chatgpt_models`, OpenAI ids) and the OpenRouter models (`pi_models`), each list replaceable through `PUT /api/settings`. Which models see images comes from `pi --list-models` for both providers.
+A Pi model value names its platform ([ADR 0017](adr/0017-pi-uses-the-chatgpt-plan-not-the-codex-cli.md)): `chatgpt/<id>` runs OpenAI's `<id>` on the ChatGPT plan (`pi --provider openai --model <id>`), and `cursor/<id>` runs Cursor's `<id>` (`--provider cursor`); every other value is an OpenRouter id (`--provider openrouter`), so Pi models stored before the ChatGPT plan keep running on OpenRouter. The Model picker (`web/src/components/ModelPicker.svelte`) lists them under their platform: the ChatGPT-plan models (`chatgpt_models`, OpenAI ids), the Cursor models (`cursor_models`, Cursor's ids) and the OpenRouter models (`pi_models`), each list replaceable through `PUT /api/settings`. Which models see images comes from `pi --list-models` for every provider.
+
+`allowedPlatforms` in the config limits the server to some platforms (`claude`, `chatgpt`, `cursor`, `openrouter`); empty allows all. `Orchestrator.CheckPlatform` refuses any other one when an account, project, ticket, schedule or conversation is created or changed, and again when a run starts, so a ticket from before the limit fails instead of running. `GET /api/state` offers only the allowed platforms' models and lists the platforms, and Settings hides the rest.
 
 - **Sign-in.** `pi auth login` needs a terminal, so the app runs Pi 1.6.0's Sign in with ChatGPT itself (`internal/chatgpt`): PKCE with the dynamic client, Pi's scope and resource, `agent_name_hint` Pi and an `ext_agent_host_id` from one installation UUID (`chatgpt_host_id` setting). The user opens the link on the phone, approves, and pastes the `http://127.0.0.1:1455/auth/callback?…` address the browser lands on; the app checks its state against the sign-in it started (open 15 minutes), exchanges the code at `openaiAuthUrl`, and requires the `chatgpt.tokens.use.direct` scope. Signing in again on an account replaces its credential.
 - **Tokens.** The refresh token is stored with the account and never enters a sandbox. The app refreshes an account under a per-account lock when its access token has less than 10 minutes left, saves the rotated refresh token before using the new access token, and never cancels a refresh halfway. A refresh OpenAI rejects (4xx) marks the account as needing a new sign-in: runs skip it and the Accounts tab counts it as a problem. A network error marks nothing. A ChatGPT-plan run that fails with OpenAI's 401 makes the app refresh the account at once; when that is rejected too, the stage continues on the next account as after a usage limit.
 - **Runs.** A ChatGPT-plan run gets the access token in its `~/.pi/agent/auth.json` as the `openai` provider's `api_key` (pi reads the file for every request and takes a non-`sk-` key sent to `api.openai.com` for a ChatGPT sign-in); the app rewrites the file with a fresh token shortly before it expires and removes it when the run ends. It gets no OpenRouter key, and an OpenRouter run gets no ChatGPT token. Pi's `subscription_sharing_usage_limit_exceeded` (or the Business plan's per-user variant) is the usage limit. ChatGPT-plan runs book no spend and ignore the spend caps.
+
+Pi has no Cursor provider of its own. A run on Cursor loads the extension [pi-cursor-sdk](https://github.com/fitchmultz/pi-cursor-sdk) (`nix/pi-cursor-sdk`, `piCursorExtension`) with `--extension`; no other run does.
+
+- **Keys.** `internal/cursor` checks a key with Cursor's `GET /v1/me` before it is saved, and counts the repositories it reaches through Cursor's cloud agents (`GET /v1/repositories`), for the warning in Settings.
+- **Runs.** The key is in the run's environment (`CURSOR_API_KEY`), because the extension needs the key itself: the agent can read it. `PI_CURSOR_RUNTIME=local` keeps the run on this computer whatever the repository's own Cursor settings say, and `PI_CURSOR_SETTING_SOURCES` leaves personal Cursor settings out. Cursor runs book no spend.
+- **Limits.** Cursor's errors carry no reset time, so a key at its limit is tried again after an hour. Pi repeats some rate-limited calls by itself; only an error that ends the run counts. When a run fails because Cursor rejects its key, the app asks Cursor again, marks the account, and continues the stage on the next key.
 
 ## The Manager
 
@@ -153,9 +162,10 @@ An answer is `{ "optionIds": [...], "text": "..." }`. A question is visible when
 | `PUT /api/projects/{id}/ci-watch/workflows/{wid}` | set one workflow's switch: `{watch: bool}`; CI watch itself is `ciWatch` on `PATCH /api/projects/{id}` |
 | `POST /api/projects/{id}/pulls/{n}/merge`      | merge (user only; method from repo settings)          |
 | `GET/POST/PATCH/DELETE /api/projects/{id}/schedules` | cron jobs                                       |
-| `GET/POST/DELETE /api/accounts`, `PATCH /api/accounts/{id}` | accounts of both kinds; add a Claude account (token); priority, label, mark available |
+| `GET/POST/DELETE /api/accounts`, `PATCH /api/accounts/{id}` | accounts of every kind; add a Claude account (token); priority, label, mark available |
 | `POST /api/accounts/chatgpt/signin`            | start a ChatGPT sign-in (`{accountId}` to sign an account in again): the link to open |
 | `POST /api/accounts/chatgpt/signin/{id}`       | finish it with `{address, label}`, the address the browser landed on |
+| `POST /api/accounts/cursor`, `PUT /api/accounts/{id}/key` | add a Cursor key (`{key, label}`), or replace one (`{key}`); Cursor checks it first |
 | `GET/POST /api/mcp/servers`, `PUT/DELETE /api/mcp/servers/{name}` | MCP servers: the server-config ones (read-only) and the added ones; secrets go in, only their names come out |
 | `POST /api/mcp/servers/{name}/sign-in`, `GET /api/mcp/oauth/callback` | start a sign-in server's browser sign-in; the provider's redirect back (needs no session: the OAuth state is the credential) |
 | `GET /api/skills`, `GET /api/skills/status`, `GET /api/skills/{name}/files/...` (`?kind=` for AGENTS.md, agents/, commands/), `POST /api/skills/benchmark` | Settings → Skills: skills, AGENTS.md, subagents and commands (read-only: writes answer 409) + benchmarks |
@@ -164,6 +174,7 @@ An answer is `{ "optionIds": [...], "text": "..." }`. A question is visible when
 | `GET /api/events` (SSE)                        | live updates: `ticket`, `run_event`, `board`, `conversation` |
 | `GET /healthz`                                 | health check (DB reachable, orchestrator alive)       |
 | `GET /api/idle`, `POST /api/drain`             | used by the auto-deploy timer                          |
+| `POST /api/update-failed`                      | the auto-deploy script says a version could not be installed (`{message}`); becomes a push notification |
 
 ## Workspaces and the sandbox boundary
 
@@ -198,9 +209,21 @@ The app runs as the same uid as the agents, outside their sandboxes, and holds t
 
 `submit_questions(tree)`, `submit_requirement(markdown)`, `submit_decisions(markdown)`, `submit_prototypes(list)`, `start_preview(command, port)`, `submit_proof(verdict, report_markdown, files)`, `upload_artifact(path)`, `push_branch()`, `continue_later(reason, done, total, unit, handover, continue_at)`, `open_pr(title, body, draft)`, `update_pr(body)`, `ci_status()`, `ci_logs(check)`, `get_issue()`, `comment(body)`, `list_pulls()`, `request_wait_ci()`, `stage_done(summary)`. There is deliberately no merge tool. Manager runs get only the tools listed under [The Manager](#the-manager).
 
+## Local server
+
+`compose.yaml` runs the plain `nixos/nix` image ([ADR 0023](adr/0023-the-container-installs-and-updates-itself-with-nix.md)). Its first start builds the flake's `container` package (`nix/container.nix`) into the profile `/nix/var/nix/profiles/sprintmind`, in the volume `nix`; later starts need no network. The package holds:
+
+- `sprintmind-container`, the main process: it starts the app, starts it again after a crash, and runs `sprintmind-update` every 10 minutes.
+- `sprintmind-serve`: writes `config.json` from the settings in `.env` and starts the app as the user `sprintmind`, without capabilities.
+- `sprintmind-update`: `nix/auto-deploy.sh`, the script NixOS servers use, with `sprintmind-rebuild` in place of `nixos-rebuild`. A version is a generation of the profile, and activating one restarts the app.
+
+What agents get (Claude Code, Pi, the sandbox packages, Playwright) comes from `nix/runtime.nix`, which the NixOS module uses too. The app listens on all of the container's addresses, because Docker cannot forward to its loopback, and Compose publishes the ports on the computer's `127.0.0.1` only. Phone access is a second service, Caddy, which serves the app and the preview over HTTPS with its own certificate authority. The app then has two preview addresses, and the frontend links to the one on the host it was opened at (`web/src/lib/preview.ts`).
+
+`nix/tests/container.nix` runs the real `compose.yaml` in a VM. It does not cover the first install from GitHub, ARM, or Docker Desktop.
+
 ## Config
 
-`config.json` in the data folder (generated by the NixOS module; secrets read from files named in it). The data folder is `/var/lib/sprintmind`, or what `services.sprintmind.dataDir` says: a server from before the app was renamed keeps `/var/lib/remote-agent` ([ADR 0020](adr/0020-the-old-name-stays-where-stored-data-depends-on-it.md)).
+`config.json` in the data folder (generated by the NixOS module; `/run/sprintmind/config.json` in the container of a [local server](#local-server); secrets read from files named in it). The data folder is `/var/lib/sprintmind`, or what `services.sprintmind.dataDir` says: a server from before the app was renamed keeps `/var/lib/remote-agent` ([ADR 0020](adr/0020-the-old-name-stays-where-stored-data-depends-on-it.md)).
 
 ```jsonc
 {
@@ -211,8 +234,11 @@ The app runs as the same uid as the agents, outside their sandboxes, and holds t
   "githubTokenFile": "/run/secrets/github-token", // optional: imported once; tokens live in the app
   "openrouterKeyFile": "/run/secrets/openrouter",
   "openaiAuthUrl": "https://auth.openai.com",          // ChatGPT sign-in and refresh; fakes in tests
+  "cursorApiUrl": "https://api.cursor.com",            // checks Cursor keys; fakes in tests
+  "allowedPlatforms": [],       // AI services the server may use; empty is every one
   "claudeBin": "/nix/store/…/bin/claude",
   "piBin": "/nix/store/…/bin/pi",
+  "piCursorExtension": "/nix/store/…/node_modules/pi-cursor-sdk", // loaded for runs on Cursor
   "bwrapBin": "/nix/store/…/bin/bwrap",
   "sandboxPaths": ["/nix/store", "/run/current-system/sw"],
   "mcpServers": { "playwright": { "command": "…", "args": ["--headless"] } },
@@ -220,6 +246,7 @@ The app runs as the same uid as the agents, outside their sandboxes, and holds t
   "skillsSeedDir": "/nix/store/…/share/sprintmind/agent-config",
   "publicURL": "https://agent.tailnet.ts.net",
   "previewURL": "https://agent.tailnet.ts.net:8443",
+  "phonePreviewURL": "",        // the preview's address over phone access (local server)
   "previewListen": "127.0.0.1:7702",
   "sandboxEnv": "/nix/store/…-sprintmind-sandbox-env", // its bin/ is the sandbox PATH
   "sandboxPath": "",            // overrides sandboxEnv/bin
