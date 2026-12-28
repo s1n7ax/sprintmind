@@ -166,7 +166,7 @@ func TestCursorLimitCountsWhenItEndsTheRun(t *testing.T) {
 		if got := p.limit != nil; got != want {
 			t.Errorf("%s: limit = %v, want %v", msg, got, want)
 		}
-		if p.handle(msgEnd("stop", "")); p.limit != nil {
+		if _, _, err := p.handle(msgEnd("stop", "")); err != nil || p.limit != nil {
 			t.Errorf("%s: still a limit after the run recovered", msg)
 		}
 	}
