@@ -55,7 +55,8 @@ func fakePi(mode string) int {
 				out(`{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"plan"},{"type":"text","text":"looking"},{"type":"toolCall","id":"c1","name":"bash","arguments":{"command":"ls"}}],"usage":{"cost":{"total":0.01}},"stopReason":"toolUse"}}`)
 				out(`{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{"command":"ls"}}`)
 				out(`{"type":"tool_execution_end","toolCallId":"c1","toolName":"bash","result":{"content":[{"type":"text","text":"a.go"}],"details":{}},"isError":false}`)
-				out(`{"type":"extension_ui_request","id":"u1","method":"confirm","title":"ok?"}`)
+				out(`{"type":"extension_ui_request","id":"u0","method":"notify","message":"No models cached","notifyType":"warning"}`)
+				out(`{"type":"extension_ui_request","id":"u1","method":"confirm","title":"ok?","message":"Go on?"}`)
 				answer := "dialog unanswered"
 				for in.Scan() {
 					var r map[string]any

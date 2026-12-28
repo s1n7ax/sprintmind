@@ -96,6 +96,10 @@ func TestRunSuccess(t *testing.T) {
 	if got := logs(evs, domain.EventToolResult); !slices.Equal(got, []string{"a.go"}) {
 		t.Errorf("tool results = %q", got)
 	}
+	// The fake sends an extension's notice and dialog, whose message is text.
+	if got := logs(evs, domain.EventError); len(got) != 0 {
+		t.Errorf("errors = %q", got)
+	}
 
 	var got struct{ Args, Env []string }
 	b, _ := os.ReadFile(rec)
