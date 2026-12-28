@@ -108,8 +108,10 @@ pkgs.testers.runNixOSTest {
     app = "http://localhost:7700"
     compose = "cd /srv/sprintmind && docker compose"
 
+    # Without the redirect, exec reads the test driver's console, and a command
+    # with a timeout runs in the background, where that read stops it for good.
     def inside(command, options=""):
-        return f"{compose} exec -T {options} app {command}"
+        return f"{compose} exec -T {options} app {command} </dev/null"
 
     def healthy():
         server.wait_until_succeeds("docker inspect -f '{{.State.Health.Status}}' sprintmind-app-1 | grep -qx healthy", timeout=180)
