@@ -19,7 +19,7 @@ import (
 
 // ErrRejected is returned for an account whose key Cursor rejects: runs skip
 // it until the user replaces the key.
-var ErrRejected = errors.New("Cursor rejects this API key: replace it in Settings")
+var ErrRejected = errors.New("this API key is rejected by Cursor: replace it in Settings")
 
 // ErrInvalid matches the errors of a key that was not saved; their text says
 // what to do.
@@ -184,7 +184,7 @@ func (s *Service) get(ctx context.Context, timeout time.Duration, path, key stri
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
 		return fmt.Errorf("%w: %s", ErrRejected, reason(res))
 	case res.StatusCode != http.StatusOK:
-		return fmt.Errorf("Cursor answered %s", res.Status)
+		return fmt.Errorf("unexpected answer from Cursor: %s", res.Status)
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(out); err != nil {
 		return fmt.Errorf("read Cursor's answer: %w", err)
