@@ -46,6 +46,34 @@ let
     }
   );
 
+  # The accounts and Nix's settings of the container. In the image, these files
+  # are links into the image's own /nix, which the volume hides: they lead
+  # nowhere when the volume comes from another version of the image.
+  # The ids stay the same in every container, because the data outlives it.
+  buildUsers = map (n: {
+    name = "nixbld${toString n}";
+    uid = 30000 + n;
+  }) (lib.range 1 32);
+  passwd = pkgs.writeText "passwd" ''
+    root:x:0:0:System administrator:/root:/bin/sh
+    sprintmind:x:7700:7700:Sprintmind:${dataDir}:/bin/sh
+    ${lib.concatMapStringsSep "\n" (
+      u: "${u.name}:x:${toString u.uid}:30000:Nix build user:/var/empty:/bin/false"
+    ) buildUsers}
+    nobody:x:65534:65534:Unprivileged account:/var/empty:/bin/false
+  '';
+  group = pkgs.writeText "group" ''
+    root:x:0:root
+    sprintmind:x:7700:
+    nixbld:x:30000:${lib.concatMapStringsSep "," (u: u.name) buildUsers}
+    nobody:x:65534:nobody
+  '';
+  # Docker's container is no place for Nix's own build sandbox.
+  nixConf = pkgs.writeText "nix.conf" ''
+    build-users-group = nixbld
+    sandbox = false
+  '';
+
   # Starts the app as its own user, without any capability.
   serve = pkgs.writeShellApplication {
     name = "sprintmind-serve";
@@ -136,9 +164,7 @@ let
       export RA_TOKEN_FILE=${dataDir}/login-token
       export RA_NIXOS_REBUILD=sprintmind-rebuild
       export RA_NIXOS_VERSION=${pkgs.writeShellScript "sprintmind-revision" "cat ${profile}/share/sprintmind/revision"}
-      # Docker's container is no place for Nix's own build sandbox.
-      export NIX_CONFIG="experimental-features = nix-command flakes
-      sandbox = false"
+      export NIX_CONFIG="experimental-features = nix-command flakes"
       exec ${lib.getExe (runtime.autoDeploy sprintmind)}
     '';
   };
@@ -153,14 +179,12 @@ let
       mkdir -p /run/sprintmind /usr/bin /bin
       ln -sfn ${lib.getExe pkgs.bashInteractive} /bin/sh
       ln -sfn ${pkgs.coreutils}/bin/env /usr/bin/env
+      install -D -m 0644 ${passwd} /etc/passwd
+      install -D -m 0644 ${group} /etc/group
+      install -D -m 0644 ${nixConf} /etc/nix/nix.conf
       # This script and its tools stay when newer versions replace it.
       ln -sfn "$(readlink -f ${profile})" /nix/var/nix/gcroots/sprintmind-container
 
-      # The same ids in every container, because the data outlives it.
-      if ! id sprintmind >/dev/null 2>&1; then
-        echo "sprintmind:x:7700:" >>/etc/group
-        echo "sprintmind:x:7700:7700:Sprintmind:${dataDir}:/bin/sh" >>/etc/passwd
-      fi
       install -d -o sprintmind -g sprintmind -m 0750 ${dataDir}
 
       app=""

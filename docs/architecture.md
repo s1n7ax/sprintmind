@@ -213,7 +213,7 @@ The app runs as the same uid as the agents, outside their sandboxes, and holds t
 
 `compose.yaml` runs the plain `nixos/nix` image ([ADR 0023](adr/0023-the-container-installs-and-updates-itself-with-nix.md)). Its first start builds the flake's `container` package (`nix/container.nix`) into the profile `/nix/var/nix/profiles/sprintmind`, in the volume `nix`; later starts need no network. The package holds:
 
-- `sprintmind-container`, the main process: it starts the app, starts it again after a crash, and runs `sprintmind-update` every 10 minutes.
+- `sprintmind-container`, the main process: it starts the app, starts it again after a crash, and runs `sprintmind-update` every 10 minutes. First it writes the container's accounts and Nix settings: the image's own are links into its `/nix`, which the volume hides, so they lead nowhere once `compose.yaml` names another image.
 - `sprintmind-serve`: writes `config.json` from the settings in `.env` and starts the app as the user `sprintmind`, without capabilities.
 - `sprintmind-update`: `nix/auto-deploy.sh`, the script NixOS servers use, with `sprintmind-rebuild` in place of `nixos-rebuild`. A version is a generation of the profile, and activating one restarts the app.
 

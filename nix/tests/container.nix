@@ -35,22 +35,38 @@ let
   fakeNixStore = pkgs.writeShellScript "fake-nix-store" ''echo "nix-store $*" >> /fake/state/nix-store.log'';
 
   image =
-    name: packages: config:
+    name: packages: etc: config:
     pkgs.dockerTools.buildImage {
       inherit name;
       tag = "test";
       copyToRoot = pkgs.runCommand "root" { } ''
-        mkdir -p $out/bin $out/usr/bin $out/etc $out/tmp $out/var/lib $out/run
-        echo 'root:x:0:0::/root:/bin/sh' > $out/etc/passwd
-        echo 'root:x:0:' > $out/etc/group
+        mkdir -p $out/bin $out/usr/bin $out/etc/nix $out/tmp $out/var/lib $out/run
+        cd $out/etc
+        ${etc}
       '';
       config = {
         Env = [ "PATH=${lib.makeBinPath packages}" ];
       }
       // config;
     };
-  appImage = image "app" [ pkgs.bashInteractive pkgs.coreutils pkgs.nix ] { };
-  phoneImage = image "phone" [ pkgs.caddy ] {
+  accounts = ''
+    echo 'root:x:0:0::/root:/bin/sh' > passwd
+    echo 'root:x:0:' > group
+  '';
+  appPackages = [
+    pkgs.bashInteractive
+    pkgs.coreutils
+    pkgs.nix
+  ];
+  appImage = image "app" appPackages accounts { };
+  # Another version of nixos/nix on the same volume: these files link into its
+  # own /nix, which the volume hides.
+  newerImage = image "newer" appPackages ''
+    for file in passwd group shadow nix/nix.conf; do
+      ln -s /nix/store/hidden-base-system/etc/$file $file
+    done
+  '' { };
+  phoneImage = image "phone" [ pkgs.caddy ] accounts {
     Env = [ "XDG_DATA_HOME=/data" ];
     Cmd = [
       (lib.getExe pkgs.caddy)
@@ -59,6 +75,16 @@ let
       "/etc/caddy/Caddyfile"
     ];
   };
+
+  # A build that needs nothing but Nix and its build users.
+  smallBuild = pkgs.writeText "small-build.nix" ''
+    derivation {
+      name = "small-build";
+      system = "${pkgs.stdenv.hostPlatform.system}";
+      builder = "/bin/sh";
+      args = [ "-c" "echo $UID > $out" ];
+    }
+  '';
 
   override = pkgs.writeText "compose.override.yaml" (
     builtins.toJSON {
@@ -139,6 +165,7 @@ pkgs.testers.runNixOSTest {
     client.wait_for_unit("multi-user.target")
     server.succeed(
         "docker load < ${appImage}",
+        "docker load < ${newerImage}",
         "docker load < ${phoneImage}",
         "mkdir -p /srv/sprintmind /fake/state",
         "cp ${../../compose.yaml} /srv/sprintmind/compose.yaml",
@@ -179,6 +206,15 @@ pkgs.testers.runNixOSTest {
             server.wait_until_succeeds(f"curl -fsS {app}/healthz", timeout=60)
             assert state()["settings"]["dailyCapUsd"] == 7, stop
 
+    with subtest("a compose.yaml with another base image keeps the board, and Nix can build"):
+        server.succeed(f"sed -i s/app:test/newer:test/ /srv/sprintmind/compose.override.yaml && {compose} up -d")
+        healthy()
+        assert server.succeed("docker inspect -f '{{.Config.Image}}' sprintmind-app-1").strip() == "newer:test"
+        assert state()["settings"]["dailyCapUsd"] == 7
+        uid = int(server.succeed(inside("sh -c 'cat $(nix-build --no-out-link --option substitute false ${smallBuild})'")))
+        assert 30001 <= uid <= 30032, uid
+
+    # These run on the other base image.
     with subtest("a new version is installed"):
         code, out = update("rev-one", "${first}")
         assert code == 0 and "up to date" in out

@@ -106,7 +106,7 @@ docker compose exec app /nix/var/nix/profiles/sprintmind/bin/sprintmind-update  
 docker compose exec app rm /nix/var/sprintmind/failed-rev                        # try a failed version again
 ```
 
-`compose.yaml` does not update itself. To get a newer one, download it again and run `docker compose up -d`. Your board stays.
+`compose.yaml` does not update itself. To get a newer one, download it again and run `docker compose up -d`. Your board stays. If the first start never finished, run `docker compose down -v` before that; there is no board to lose yet.
 
 To follow a fork or a branch, set `SPRINTMIND_FLAKE` in `.env`, for example `SPRINTMIND_FLAKE=github:you/sprintmind`, and run `docker compose up -d`.
 
