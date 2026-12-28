@@ -30,7 +30,7 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
   - ChatGPT accounts are added from your phone in Settings and rotate like Claude accounts; at their usage limit the ticket waits for the reset ([ADR 0017](docs/adr/0017-pi-uses-the-chatgpt-plan-not-the-codex-cli.md)).
   - Cursor API keys are added in Settings and rotate the same way.
   - Per-ticket and daily spend caps for OpenRouter.
-- **Only the AI services you allow:** a server's setup can limit it to some of them, and the app then neither offers nor uses the others.
+- **Only the AI services you allow:** switch the others off in Settings, and the app neither offers nor uses them.
 - **Live runs:** stream the log, send a message, pause, resume, stop.
 - **Skills:**
   - Taken from one GitHub repo you set in Settings (the Agent config repo), at the latest commit of its default branch, checked at every run start ([ADR 0012](docs/adr/0012-skills-come-from-one-github-repo.md)).

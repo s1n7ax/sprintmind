@@ -453,9 +453,12 @@ type credentials struct {
 // Cursor a Cursor key.
 func (o *Orchestrator) agentCredentials(ctx context.Context, t domain.Ticket, kind domain.AgentKind) (c credentials, ready bool, err error) {
 	c.env = map[string]string{}
-	// Checked again at every start: the setup may have changed since the
+	// Checked again at every start: Settings may have changed since the
 	// ticket was made.
-	if err := o.CheckPlatform(t.Agent, t.Model); err != nil {
+	if err := o.CheckPlatform(ctx, t.Agent, t.Model); err != nil {
+		if errors.Is(err, ErrInvalid) {
+			err = errors.New(reason(err)) // the ticket's note: nobody made a request
+		}
 		return c, false, err
 	}
 	switch {

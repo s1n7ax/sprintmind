@@ -41,7 +41,6 @@ let
       runTimeoutMinutes
       sandboxPaths
       browserMcpServers
-      allowedPlatforms
       ;
     claudeBin = lib.getExe cfg.claudePackage;
     piBin = lib.getExe cfg.piPackage;
@@ -161,23 +160,6 @@ in
       type = types.ints.positive;
       default = 120;
       description = "Minutes an agent run may take before it is stopped. A project can set its own limit in the app.";
-    };
-
-    allowedPlatforms = mkOption {
-      type = types.listOf (
-        types.enum [
-          "claude"
-          "chatgpt"
-          "cursor"
-          "openrouter"
-        ]
-      );
-      default = [ ];
-      example = [ "cursor" ];
-      description = ''
-        AI services the app may send code to. The app offers no other one and
-        refuses to run on it. Empty allows every one.
-      '';
     };
 
     githubTokenFile = mkOption {

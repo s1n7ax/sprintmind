@@ -4,6 +4,7 @@
 import { ApiError, setArtifactResolver, setEventSource, setTransport, type Transport } from './api';
 import { MAX_IMAGE_MB, MAX_IMAGES } from './images';
 import { inQuestionLane } from './lane';
+import { PLATFORM_LABEL, platformOf } from './models';
 import { progress } from './questions';
 import type {
   Account,
@@ -21,6 +22,7 @@ import type {
   MessageData,
   NewProjectResult,
   NotifyEvent,
+  Platform,
   PreviewInfo,
   Project,
   Proof,
@@ -174,6 +176,8 @@ const accounts: Account[] = [
 // ChatGPT sign-ins started in mock mode: any address with the right state is accepted.
 const signIns = new Map<string, { state: string; accountId?: number }>();
 
+const PLATFORMS = Object.keys(PLATFORM_LABEL) as Platform[];
+
 const settings = {
   maxParallelRuns: 5,
   maxParallelRunsDefault: 5,
@@ -188,6 +192,7 @@ const settings = {
   chatgptModels: null as string[] | null,
   cursorModels: null as string[] | null,
   skillsRepo: 's1n7ax/agent-skills',
+  platforms: PLATFORMS,
 };
 
 let preview: PreviewInfo | null = null;
@@ -901,14 +906,19 @@ function workingList(): AppState['working'] {
   });
 }
 
+/** As the server: only the models of the AI services switched on. */
+function offered(): AppState['models'] {
+  const on = (Object.keys(models) as AgentKind[]).map((k) => [k, (models[k] ?? []).filter((m) => settings.platforms.includes(platformOf(k, m)))] as const);
+  return Object.fromEntries(on.filter(([, list]) => list.length));
+}
+
 on('GET', '/api/state', (): AppState => ({
   version: 'mock',
   projects,
   accounts: [...accounts].sort((a, b) => a.priority - b.priority),
   githubTokens,
   settings,
-  models,
-  platforms: ['claude', 'chatgpt', 'cursor', 'openrouter'],
+  models: offered(),
   previewUrls: [],
   efforts,
   imageModels,
@@ -1454,6 +1464,10 @@ on('PUT', '/api/settings', (_m, b) => {
   if (b.questionLaneRuns !== undefined) {
     const n = b.questionLaneRuns;
     if (!Number.isInteger(n) || n < 0 || n > 5) throw new ApiError(400, 'questionLaneRuns must be 0 (no question lane) to 5');
+  }
+  if (b.platforms !== undefined) {
+    if (!b.platforms.length) throw new ApiError(400, 'invalid request: at least one AI service must stay on');
+    settings.platforms = PLATFORMS.filter((p) => b.platforms.includes(p));
   }
   if (b.dailyCapUsd !== undefined) settings.dailyCapUsd = b.dailyCapUsd;
   if (b.ticketCapUsd !== undefined) settings.ticketCapUsd = b.ticketCapUsd;

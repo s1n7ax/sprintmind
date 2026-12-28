@@ -7,8 +7,6 @@
 #
 # Optional settings go into a file named .env next to this one:
 #
-#   SPRINTMIND_PLATFORMS=cursor          use only these AI services
-#                                        (claude, chatgpt, cursor, openrouter)
 #   COMPOSE_PROFILES=phone               let devices on your local network open the app
 #   SPRINTMIND_PHONE_HOST=my-mac.local   the name they find this computer at
 name: sprintmind
@@ -26,7 +24,6 @@ services:
         exec $$app/bin/sprintmind-container
     environment:
       SPRINTMIND_FLAKE: ${SPRINTMIND_FLAKE:-github:s1n7ax/sprintmind}
-      SPRINTMIND_PLATFORMS: ${SPRINTMIND_PLATFORMS:-}
       SPRINTMIND_PHONE_HOST: ${SPRINTMIND_PHONE_HOST:-}
     ports:
       # Only this computer can reach the app and its previews.

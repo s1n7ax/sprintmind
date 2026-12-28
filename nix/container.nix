@@ -92,9 +92,8 @@ let
         chown sprintmind:sprintmind "$openrouter"
         chmod 0400 "$openrouter"
       fi
-      jq --arg platforms "''${SPRINTMIND_PLATFORMS:-}" --arg phone "''${SPRINTMIND_PHONE_HOST:-}" --arg openrouter "$openrouter" '
-        .allowedPlatforms = ($platforms | ascii_downcase | [splits("[ ,]+")] | map(select(. != "")))
-        | if $phone != "" then .phonePreviewURL = "https://\($phone):7744" else . end
+      jq --arg phone "''${SPRINTMIND_PHONE_HOST:-}" --arg openrouter "$openrouter" '
+        if $phone != "" then .phonePreviewURL = "https://\($phone):7744" else . end
         | if $openrouter != "" then .openrouterKeyFile = $openrouter else . end
       ' ${config} >"$config"
 

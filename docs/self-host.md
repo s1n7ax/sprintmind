@@ -11,12 +11,6 @@ mkdir sprintmind && cd sprintmind
 curl -fLO https://raw.githubusercontent.com/s1n7ax/sprintmind/main/compose.yaml
 ```
 
-If the app may use only some AI services, say so before the first start. For Cursor only:
-
-```sh
-echo 'SPRINTMIND_PLATFORMS=cursor' > .env
-```
-
 Then start it:
 
 ```sh
@@ -36,6 +30,14 @@ The browser stays signed in. Only this computer can open the address.
 
 Open **Settings → Accounts** in the app.
 
+### AI services
+
+Under **AI services**, switch off every service the app may not use, before you add an account or a project. For example, leave **ChatGPT plan** and **Cursor** on and switch **Claude** and **OpenRouter** off. The app then offers only the models of the services that are on, and refuses to use the others. You can change this at any time. Runs that are working finish.
+
+### ChatGPT plan
+
+Tap **Add a ChatGPT account** and follow the steps: approve the sign-in in ChatGPT, then copy the address your browser lands on back into the app. The page at that address does not load, and that is expected. Runs use what your plan includes. On a company plan, an administrator may have to allow this first.
+
 ### Cursor key
 
 Create an API key in Cursor's dashboard, under API keys, and paste it into **Cursor keys**. The app checks it with Cursor before it saves it. With more than one key, a run that hits a usage limit goes on with the next key. Cursor bills these runs, and the limits you set at Cursor apply to them; the app's spend caps do not.
@@ -51,9 +53,9 @@ Create a fine-grained token on GitHub for the owner of your repositories and pas
 
 For repositories of a company, pick the organization as the token's resource owner. The organization may have to approve the token before it works; until then, the app cannot reach the repositories.
 
-### Other AI services
+### Claude and OpenRouter
 
-Without `SPRINTMIND_PLATFORMS`, you can also add Claude and ChatGPT accounts in Settings. OpenRouter needs its key in a file:
+For Claude, run `claude setup-token` on any computer and paste the token into **Claude accounts**. OpenRouter needs its key in a file:
 
 ```sh
 docker compose exec -T app sh -c 'cat > /var/lib/sprintmind/openrouter-key'   # paste the key, then Ctrl-D
@@ -74,7 +76,7 @@ If runs fail because memory runs out, give Docker more of it (Docker Desktop: Se
 Phone access is off at first, for security. It opens the app to every device on the same network, and an office or café network has other people's devices on it. They would still need the login token, but a live preview of a prototype needs none while it runs.
 
 1. Look up your Mac's local hostname: System Settings → General → Sharing, at the bottom. It ends in `.local`.
-2. Add two lines to `.env`, with your hostname:
+2. Put two lines into a file named `.env` next to `compose.yaml`, with your hostname:
 
    ```sh
    COMPOSE_PROFILES=phone

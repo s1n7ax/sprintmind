@@ -37,8 +37,10 @@ func newCursorHarness(t *testing.T, opts ...harnessOpt) (*harness, *fakeCursor) 
 	return newHarness(t, append(opts, func(h *harness, o *Options) { f.st, o.Cursor = h.st, f })...), f
 }
 
-func onlyCursor(_ *harness, o *Options) {
-	o.Config.AllowedPlatforms = []domain.Platform{domain.PlatformCursor}
+func onlyCursor(h *harness, _ *Options) {
+	if err := h.st.SetSetting(h.ctx, SettingPlatforms, "cursor"); err != nil {
+		h.t.Fatal(err)
+	}
 }
 
 func (h *harness) cursorAccount(label string, prio int) domain.Account {
@@ -150,8 +152,8 @@ func TestCursorTicketWithoutKeyFails(t *testing.T) {
 	}
 }
 
-// A server set up for Cursor only refuses a choice of anything else, and
-// starts no run for a ticket made before that, even with an account there.
+// With only Cursor switched on, the server refuses a choice of anything else,
+// and starts no run for a ticket made before that, even with an account there.
 func TestOnlyAllowedPlatformsRun(t *testing.T) {
 	h, _ := newCursorHarness(t, onlyCursor)
 	if _, err := h.st.CreateAccount(h.ctx, domain.Account{Label: "claude"}, "claude-token"); err != nil {
@@ -161,14 +163,14 @@ func TestOnlyAllowedPlatformsRun(t *testing.T) {
 		{Idea: "an idea", Agent: domain.AgentClaude, Model: "opus"},
 		{Idea: "an idea", Agent: domain.AgentPi, Model: "openai/gpt-5.5"},
 	} {
-		if _, err := h.o.CreateTicket(h.ctx, h.project.ID, in); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "allows only Cursor") {
+		if _, err := h.o.CreateTicket(h.ctx, h.project.ID, in); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "use Cursor instead") {
 			t.Errorf("%s %s: %v", in.Agent, in.Model, err)
 		}
 	}
 	for _, model := range []string{"openai/gpt-5.5", "chatgpt/gpt-5.5"} {
 		tk := h.newTicket(domain.Ticket{Agent: domain.AgentPi, Model: model})
 		got := h.waitTicket(tk.ID, "failed", func(t domain.Ticket) bool { return t.Status == domain.StatusFailed })
-		if !strings.Contains(got.StatusNote, "this server may not use") {
+		if !strings.HasPrefix(got.StatusNote, "this server may not use") {
 			t.Errorf("%s: note = %q", model, got.StatusNote)
 		}
 	}
@@ -187,8 +189,51 @@ func TestOnlyAllowedPlatformsRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := h.nextRun()
-	if _, err := h.o.ToolProposeTicket(h.ctx, r.ID(), ProposedTicket{Title: "t", Idea: "i", Agent: claude, Model: model}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "allows only Cursor") {
+	if _, err := h.o.ToolProposeTicket(h.ctx, r.ID(), ProposedTicket{Title: "t", Idea: "i", Agent: claude, Model: model}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "use Cursor instead") {
 		t.Fatalf("draft on Claude = %v", err)
 	}
 	propose(t, h, r, ProposedTicket{Title: "t", Idea: "i", Agent: domain.AgentPi, Model: cursorModel})
+}
+
+// The switches apply at once: a waiting ticket does not run on a platform
+// switched off meanwhile, a run that works already finishes, and the platform
+// works again once it is back on.
+func TestPlatformSwitchedOffAndOn(t *testing.T) {
+	h, _ := newCursorHarness(t)
+	h.o.Drain(true)
+	h.cursorAccount("a", 0)
+	first := h.newTicket(domain.Ticket{Agent: domain.AgentPi, Model: cursorModel})
+	h.o.Drain(false)
+	r := h.nextRun()
+
+	if err := h.o.SetPlatforms(h.ctx, []domain.Platform{domain.PlatformChatGPT, domain.PlatformClaude}); err != nil {
+		t.Fatal(err)
+	}
+	second := h.newTicket(domain.Ticket{Agent: domain.AgentPi, Model: cursorModel})
+	got := h.waitTicket(second.ID, "failed", func(t domain.Ticket) bool { return t.Status == domain.StatusFailed })
+	if want := "this server may not use Cursor, which is switched off in Settings; use Claude or the ChatGPT plan instead, or switch it on there"; got.StatusNote != want {
+		t.Fatalf("note = %q", got.StatusNote)
+	}
+	if run := h.run(r.ID()); run.Status != domain.RunRunning {
+		t.Fatalf("the working run is %s", run.Status)
+	}
+	r.Sess.Finish(agent.Event{Summary: "done"})
+	h.waitInactive(first.ID)
+
+	for _, bad := range [][]domain.Platform{nil, {"curser"}, {domain.PlatformCursor, "curser"}} {
+		if err := h.o.SetPlatforms(h.ctx, bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("SetPlatforms(%v) = %v", bad, err)
+		}
+	}
+	if err := h.o.SetPlatforms(h.ctx, domain.Platforms); err != nil {
+		t.Fatal(err)
+	}
+	// Every platform on is the unset setting, so a later version's new
+	// platform is on as well.
+	if _, found, err := h.st.Setting(h.ctx, SettingPlatforms); found || err != nil {
+		t.Fatalf("setting found = %v, %v", found, err)
+	}
+	if err := h.o.CheckPlatform(h.ctx, domain.AgentPi, cursorModel); err != nil {
+		t.Fatal(err)
+	}
 }

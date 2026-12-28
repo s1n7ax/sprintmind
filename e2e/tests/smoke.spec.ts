@@ -65,7 +65,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(await settingsTabs.getByRole('link').evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText.trim()))).toEqual(['Accounts', 'Runs', 'Skills', 'Project', 'Notifications', 'Appearance']);
   await expect(settingsTabs.getByRole('link', { name: 'Accounts' })).toHaveAttribute('aria-current', 'page');
   const headings = page.locator('main h2');
-  await expect(headings).toHaveText(['Claude accounts', 'ChatGPT accounts', 'Cursor keys', 'GitHub tokens', 'OpenRouter (Pi)']);
+  await expect(headings).toHaveText(['AI services', 'Claude accounts', 'ChatGPT accounts', 'Cursor keys', 'GitHub tokens', 'OpenRouter (Pi)']);
   await expect(settingsTabs.getByRole('img')).toHaveCount(0); // no token or account has a problem
   // An MCP server added in Settings: its header value never comes back, and
   // the name of the app's own server is refused.
@@ -97,7 +97,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(headings).toHaveText(['Notifications']);
   await page.goto('/#/settings/nonsense');
   await expect(page).toHaveURL(/#\/settings\/accounts$/);
-  await expect(headings).toHaveText(['Claude accounts', 'ChatGPT accounts', 'Cursor keys', 'GitHub tokens', 'OpenRouter (Pi)']);
+  await expect(headings).toHaveText(['AI services', 'Claude accounts', 'ChatGPT accounts', 'Cursor keys', 'GitHub tokens', 'OpenRouter (Pi)']);
 
   // Add projects from the list of every token's repositories, grouped by
   // owner; each uses its own owner's token.
@@ -880,6 +880,55 @@ test('the Model picker picks where a run goes, then its model', async ({ page, r
   const created = await ticket(request, id);
   expect({ agent: created.agent, model: created.model, effort: created.effort }).toEqual({ agent: 'pi', model: 'chatgpt/gpt-5.5', effort: 'high' });
   expect((await request.delete(`/api/tickets/${id}`, { headers })).ok()).toBeTruthy();
+});
+
+// The AI services are switches in Settings: what is off is neither offered
+// nor accepted, at once and after a reload, and comes back with its switch.
+test('AI services are switched off and on in Settings', async ({ page, request }) => {
+  const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string; agent: string; model: string; effort: string }[];
+  const project = projects.find((p) => p.repo === 'e2e/demo')!;
+  try {
+    await page.goto(`/#/login?token=${token}`);
+    await page.goto(`/#/p/${project.id}/board`);
+    await page.goto('/#/settings/accounts');
+    const services = page.locator('section').filter({ has: page.getByRole('heading', { name: 'AI services' }) });
+    const headings = page.locator('main h2');
+    await expect(services.getByRole('checkbox')).toHaveCount(4);
+    for (const name of ['Claude', 'OpenRouter']) {
+      await services.getByRole('checkbox', { name }).click();
+      await expect(page.getByText(`${name} is off`)).toBeVisible();
+      await expect(services.getByRole('checkbox', { name })).not.toBeChecked();
+    }
+    await expect(headings).toHaveText(['AI services', 'ChatGPT accounts', 'Cursor keys', 'GitHub tokens']);
+    await expect(services.getByText(/The default model .* runs on a service that is off/)).toBeVisible();
+    await page.reload();
+    await expect(headings).toHaveText(['AI services', 'ChatGPT accounts', 'Cursor keys', 'GitHub tokens']);
+    const refused = await request.post('/api/accounts', { headers, data: { label: 'x', token: 'sk-ant-oat01-x' } });
+    expect(refused.status()).toBe(400);
+    expect(await refused.text()).toContain('this server may not use Claude, which is switched off in Settings; use the ChatGPT plan or Cursor instead');
+
+    // The last one stays on.
+    await services.getByRole('checkbox', { name: 'ChatGPT plan' }).click();
+    await expect(services.getByRole('checkbox', { name: 'Cursor' })).toBeDisabled();
+    await services.getByRole('checkbox', { name: 'ChatGPT plan' }).click();
+    await expect(services.getByRole('checkbox', { name: 'Cursor' })).toBeEnabled();
+
+    // The project gets a default that is on, for its next tickets.
+    await page.goto('/#/settings/project');
+    const runsOn = page.getByRole('radiogroup', { name: 'Runs on' });
+    await expect(runsOn.getByRole('radio')).toHaveText(['ChatGPT plan', 'Cursor']);
+    await runsOn.getByRole('radio', { name: 'Cursor' }).click();
+    await expect(page.getByText(/Defaults saved for/)).toBeVisible();
+    await expect(runsOn.getByRole('radio', { name: 'Cursor' })).toHaveAttribute('aria-checked', 'true');
+    await page.goto(`/#/p/${project.id}/board`);
+    await page.getByRole('button', { name: 'New ticket' }).click();
+    const sheet = page.getByRole('dialog', { name: 'New ticket' });
+    await expect(sheet.getByRole('radiogroup', { name: 'Runs on' }).getByRole('radio', { name: 'Cursor' })).toHaveAttribute('aria-checked', 'true');
+  } finally {
+    const { agent, model, effort } = project;
+    expect((await request.put('/api/settings', { headers, data: { platforms: ['claude', 'chatgpt', 'cursor', 'openrouter'] } })).ok()).toBeTruthy();
+    expect((await request.patch(`/api/projects/${project.id}`, { headers, data: { agent, model, effort } })).ok()).toBeTruthy();
+  }
 });
 
 test('on a phone, the live markdown editor keeps the typed text in order', async ({ page, request }) => {

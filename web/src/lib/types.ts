@@ -357,7 +357,7 @@ export interface MessageData {
 /** Which service an account logs in to: Claude runs use Claude accounts, Pi runs on the ChatGPT plan ChatGPT accounts, Pi runs on Cursor Cursor keys. */
 export type AccountKind = 'claude' | 'chatgpt' | 'cursor';
 
-/** An AI service runs can send code to (GET /api/state `platforms`: the ones this server may use). */
+/** An AI service runs can send code to (Settings `platforms`: the ones switched on). */
 export type Platform = 'claude' | 'chatgpt' | 'cursor' | 'openrouter';
 
 export interface Account {
@@ -514,6 +514,8 @@ export interface Settings {
   cursorModels: string[] | null;
   /** The Agent config repo ("owner/name"); empty when runs use the built-in skills. */
   skillsRepo: string;
+  /** The AI services switched on: the only ones this server may use. */
+  platforms: Platform[];
 }
 
 /** A started ChatGPT sign-in: open `url`, approve in ChatGPT, and paste the address the browser lands on before `expiresAt`. */
@@ -540,8 +542,6 @@ export interface AppState {
   githubTokens: GitHubToken[];
   settings: Settings;
   models: Partial<Record<AgentKind, string[]>>;
-  /** The AI services this server may use; its setup can leave some out. */
-  platforms: Platform[];
   /** The addresses the live preview is served at (previewHref picks one). */
   previewUrls: string[] | null;
   efforts: Partial<Record<AgentKind, string[]>>;
@@ -834,6 +834,8 @@ export interface SettingsPatch {
   maxParallelRuns?: number;
   /** Sets the question lane's size (0–5); 0 turns it off. */
   questionLaneRuns?: number;
+  /** Switches these AI services on and every other one off; at least one must stay on. */
+  platforms?: Platform[];
 }
 
 /** Server-sent events on /api/events: `event: <type>`, data = orchestrator.Message. */

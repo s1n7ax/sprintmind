@@ -6,10 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-
-	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // MCPServer is one MCP server agents may use.
@@ -45,9 +42,6 @@ type Config struct {
 	// CursorAPIURL is Cursor's API, where a Cursor key is checked (default
 	// https://api.cursor.com; tests use a fake).
 	CursorAPIURL string `json:"cursorApiUrl"`
-	// AllowedPlatforms are the AI services this server may send code to;
-	// empty allows every one (domain.Platforms).
-	AllowedPlatforms []domain.Platform `json:"allowedPlatforms"`
 	// LoginTokenFile holds the token that pairs a browser and authenticates
 	// host scripts; empty means <dataDir>/login-token, created on first start.
 	LoginTokenFile string `json:"loginTokenFile"`
@@ -96,13 +90,6 @@ func Load(path string) (Config, error) {
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return c, fmt.Errorf("parse config %s: %w", path, err)
 	}
-	for _, p := range c.AllowedPlatforms {
-		// A typing mistake must not open the server to every platform, or
-		// close it without a word.
-		if !slices.Contains(domain.Platforms, p) {
-			return c, fmt.Errorf("allowedPlatforms: unknown platform %q; use any of %v", p, domain.Platforms)
-		}
-	}
 	c.defaults()
 	return c, nil
 }
@@ -136,22 +123,6 @@ func (c *Config) defaults() {
 	if c.RunTimeoutMinutes <= 0 {
 		c.RunTimeoutMinutes = 120
 	}
-}
-
-// Allows reports whether the server may use platform p.
-func (c Config) Allows(p domain.Platform) bool {
-	return len(c.AllowedPlatforms) == 0 || slices.Contains(c.AllowedPlatforms, p)
-}
-
-// Allowed lists the platforms the server may use, in the app's order.
-func (c Config) Allowed() []domain.Platform {
-	out := []domain.Platform{}
-	for _, p := range domain.Platforms {
-		if c.Allows(p) {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 // Default returns a config with every default set.

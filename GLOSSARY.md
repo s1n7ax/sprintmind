@@ -163,7 +163,7 @@ The AI coding service, renamed Grok Build in late 2026, that serves models from 
 _Avoid_: Grok Build, Cursor CLI, Cursor editor
 
 **Allowed platforms**:
-The AI services one server may send code to, fixed in that server's setup and not changeable in the app; every other one is neither offered nor used there.
+The AI services one server may send code to, switched on and off in its Settings, at least one always on; every other one is neither offered nor used there.
 _Avoid_: provider allowlist, enabled providers
 
 **Model picker**:

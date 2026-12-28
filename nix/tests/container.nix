@@ -177,7 +177,7 @@ pkgs.testers.runNixOSTest {
         server.succeed(f"{compose} up -d")
         healthy()
         assert server.succeed(f"curl -s -o /dev/null -w '%{{http_code}}' {app}/api/state") == "401"
-        assert state()["platforms"] == ["claude", "chatgpt", "cursor", "openrouter"]
+        assert state()["settings"]["platforms"] == ["claude", "chatgpt", "cursor", "openrouter"]
 
     with subtest("the app has a user of its own and no capability"):
         server.succeed(inside("sh -c 'cat /proc/$(cat /run/sprintmind/app.pid)/status' > /tmp/status"))
@@ -231,15 +231,15 @@ pkgs.testers.runNixOSTest {
         told = server.succeed(f"{compose} logs app").count("Version rev-bro did not pass its health check")
         assert told == 1, told
 
-    with subtest("only the AI services in .env can be used"):
-        server.succeed(f"echo SPRINTMIND_PLATFORMS=cursor > /srv/sprintmind/.env && {compose} up -d")
+    with subtest("only the AI services switched on in Settings can be used, also after a restart"):
+        server.succeed(api("/api/settings", "-f -X PUT -d '{\"platforms\": [\"chatgpt\", \"cursor\"]}'"))
+        server.succeed(f"{compose} restart app")
         healthy()
         st = state()
-        assert st["platforms"] == ["cursor"]
-        assert list(st["models"]) == ["pi"] and all(m.startswith("cursor/") for m in st["models"]["pi"]), st["models"]
+        assert st["settings"]["platforms"] == ["chatgpt", "cursor"]
+        assert list(st["models"]) == ["pi"] and all(m.startswith(("chatgpt/", "cursor/")) for m in st["models"]["pi"]), st["models"]
         refused = server.succeed(api("/api/accounts", "-d '{\"label\": \"a\", \"token\": \"b\"}'"))
         assert "may not use Claude" in refused, refused
-        assert st["settings"]["dailyCapUsd"] == 7
 
     with subtest("phone access serves the app over HTTPS on the local network"):
         server.succeed(f"printf 'COMPOSE_PROFILES=phone\\nSPRINTMIND_PHONE_HOST=server\\n' >> /srv/sprintmind/.env && {compose} up -d")

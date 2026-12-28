@@ -207,7 +207,7 @@
     <div class="row spread">
       <h2>Skills</h2>
       <!-- A benchmark runs Claude Code. -->
-      {#if app.state?.platforms.includes('claude')}
+      {#if app.state?.settings.platforms.includes('claude')}
         <button class="btn small" type="button" disabled={benching || running} onclick={runBench}>{running ? 'Benchmark running…' : 'Run benchmark'}</button>
       {/if}
     </div>

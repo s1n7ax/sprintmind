@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentModelLabel, modelLabel, piPlatform } from './models';
+import { agentModelLabel, modelLabel, piPlatform, PLATFORM_LABEL, platformOf } from './models';
 
 describe('model chip labels', () => {
   it('keeps Claude models as they were', () => {
@@ -18,5 +18,15 @@ describe('model chip labels', () => {
   });
   it('leaves an empty model empty', () => {
     expect(agentModelLabel('pi', '')).toBe('');
+  });
+});
+
+describe('platformOf', () => {
+  it('names the AI service of every agent and model', () => {
+    expect(platformOf('claude', 'opus')).toBe('claude');
+    expect(platformOf('pi', 'chatgpt/gpt-5.5')).toBe('chatgpt');
+    expect(platformOf('pi', 'cursor/composer-2.5')).toBe('cursor');
+    expect(platformOf('pi', 'openai/gpt-5.5')).toBe('openrouter');
+    expect(Object.keys(PLATFORM_LABEL)).toEqual(['claude', 'chatgpt', 'cursor', 'openrouter']);
   });
 });

@@ -4,12 +4,14 @@
   import DeleteProjectSheet from '../components/DeleteProjectSheet.svelte';
   import Icon from '../components/Icon.svelte';
   import McpServers from '../components/McpServers.svelte';
+  import ModelPicker from '../components/ModelPicker.svelte';
   import Skills from './Skills.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { clock, errorText, relative, usd } from '../lib/format';
   import { href, router } from '../lib/router.svelte';
   import { accountProblems, accountsOf, atLimit, count, expiresSoon, SETTINGS_TABS, settingsTab } from '../lib/settings';
+  import { PLATFORM_LABEL, platformOf } from '../lib/models';
   import { enablePush, pushEnabled, pushSupported } from '../lib/push';
   import { applyTheme, getTheme, type Theme } from '../lib/theme';
   import {
@@ -37,8 +39,12 @@
     chatgpt: accountsOf(s.accounts, 'chatgpt'),
     cursor: accountsOf(s.accounts, 'cursor'),
   });
-  // The server's setup can leave AI services out; what they need is not shown.
-  const allows = (p: Platform) => s.platforms.includes(p);
+  // The AI services switched on; what the others need is not shown.
+  let platforms = $derived(s.settings.platforms);
+  let platformsBusy = $state(false);
+  const allows = (p: Platform) => platforms.includes(p);
+  // Projects whose new tickets would start on a service that is off.
+  const stranded = $derived(s.projects.filter((p) => !allows(platformOf(p.agent, p.model))));
   let label = $state('');
   let token = $state('');
   // A ChatGPT sign-in in progress: the link to open and the address to paste back.
@@ -69,6 +75,7 @@
   let theme = $state<Theme>(getTheme());
   // Per-project run time limits in minutes; 0 uses the server default.
   let timeouts = $derived(Object.fromEntries(s.projects.map((p) => [p.id, p.runTimeoutMinutes])) as Record<number, number>);
+  let defaultsBusy = $state(false);
   // CI watch of the project open in the Project tab: its switch, and its
   // workflows as GitHub lists them (null while loading).
   let ciOn = $derived(project?.ciWatch ?? false);
@@ -229,6 +236,17 @@
     if (res) await app.load();
   }
 
+  async function togglePlatform(p: Platform) {
+    const on = !allows(p);
+    platforms = on ? [...platforms, p] : platforms.filter((x) => x !== p);
+    platformsBusy = true;
+    const res = await app.attempt(() => api.updateSettings({ platforms }), `${PLATFORM_LABEL[p]} is ${on ? 'on' : 'off'}`);
+    // The models to choose from change with it.
+    if (res) await app.load();
+    else platforms = s.settings.platforms;
+    platformsBusy = false;
+  }
+
   async function sendTest() {
     testing = true;
     await app.attempt(() => api.pushTest(), 'Test notification sent');
@@ -276,6 +294,13 @@
     const minutes = Math.max(0, Math.round(timeouts[p.id] || 0));
     const res = await app.attempt(() => api.updateProject(p.id, { runTimeoutMinutes: minutes }), `Time limit saved for ${p.name}`);
     if (res) await app.load();
+  }
+
+  async function saveDefaults(p: Project, choice: Pick<Project, 'agent' | 'model' | 'effort'>) {
+    defaultsBusy = true;
+    const res = await app.attempt(() => api.updateProject(p.id, choice), `Defaults saved for ${p.name}`);
+    if (res) await app.load();
+    defaultsBusy = false;
   }
 
   async function loadWorkflows(id: number) {
@@ -343,7 +368,7 @@
   }
 
   // Problems that stop runs mark the Accounts tab, so they show from any tab.
-  const problems = $derived(accountProblems(s.githubTokens ?? [], s.accounts));
+  const problems = $derived(accountProblems(s.githubTokens ?? [], s.accounts.filter((a) => allows(a.kind))));
   const accountsMark = $derived({ count: problems.blocking + problems.warnings, bad: problems.blocking > 0 });
   const current = $derived(settingsTab(tab));
   // Plain #/settings, or a tab that does not exist, becomes the Accounts link (replaced, so Back skips it).
@@ -375,6 +400,27 @@
 
     <div class="panes">
       {#if current === 'accounts'}
+        <section class="panel">
+          <h2>AI services</h2>
+          <p class="muted small">The app sends your code only to the services that are on. Switching one off hides its accounts and models but deletes nothing. Runs that are working finish; tickets and jobs that still have to run on it fail until you pick another model.</p>
+          <ul class="toggles">
+            {#each Object.keys(PLATFORM_LABEL) as Platform[] as p (p)}
+              <li>
+                <label>
+                  <span class="grow">{PLATFORM_LABEL[p]}</span>
+                  <input type="checkbox" checked={allows(p)} disabled={platformsBusy || (allows(p) && platforms.length === 1)} onchange={() => togglePlatform(p)} />
+                </label>
+              </li>
+            {/each}
+          </ul>
+          {#if platforms.length === 1}<p class="muted small">At least one service has to stay on.</p>{/if}
+          {#if stranded.length}
+            <p class="small warn">
+              The default model for new tickets of {stranded.map((p) => p.name).join(', ')} runs on a service that is off. Change it in the <a href={href({ name: 'settings', tab: 'project' })}>Project tab</a>, with the project open.
+            </p>
+          {/if}
+        </section>
+
         {#if allows('claude')}
           <section class="panel">
             <h2>Claude accounts</h2>
@@ -626,6 +672,9 @@
               <button class="btn" type="submit">Save</button>
             </form>
             <p class="muted small">A run that takes longer is stopped, and its ticket fails with the reason; Retry continues it. 0 uses the default of {s.settings.runTimeoutMinutes} minutes, set in the server configuration.</p>
+            <h3>Defaults for new tickets</h3>
+            <ModelPicker agent={p.agent} model={p.model} effort={p.effort} disabled={defaultsBusy} onchange={(v) => saveDefaults(p, v)} />
+            <p class="muted small">CI watch's tickets and the Manager's own board checks run on this choice too. Tickets you already have keep theirs.</p>
             <div class="row wrap">
               <button class="btn danger" type="button" onclick={() => askDelete(p)}><Icon name="trash" size={18} /> Delete project</button>
             </div>

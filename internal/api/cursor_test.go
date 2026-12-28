@@ -34,10 +34,6 @@ func withCursor(t *testing.T) func(*config.Config, *Server) {
 	return func(_ *config.Config, s *Server) { s.Cursor = &cursor.Service{St: s.Store, APIURL: api.URL} }
 }
 
-func only(p ...domain.Platform) func(*config.Config, *Server) {
-	return func(c *config.Config, _ *Server) { c.AllowedPlatforms = p }
-}
-
 // A Cursor key is added, replaced and never shown; one Cursor rejects is not
 // saved and the answer says why.
 func TestCursorKeyEndpoints(t *testing.T) {
@@ -66,23 +62,41 @@ func TestCursorKeyEndpoints(t *testing.T) {
 	}
 }
 
-// A server set up for Cursor only offers nothing else and refuses the rest,
-// whatever asks for it.
-func TestOnlyCursorAllowed(t *testing.T) {
-	f := newAPIFixture(t, withCursor(t), only(domain.PlatformCursor))
-	var st struct {
-		Models    map[domain.AgentKind][]string `json:"models"`
-		Platforms []domain.Platform             `json:"platforms"`
+// serverState is what these tests read of GET /api/state.
+type serverState struct {
+	Models   map[domain.AgentKind][]string `json:"models"`
+	Settings Settings                      `json:"settings"`
+}
+
+// With some AI services switched off in Settings, the server offers nothing
+// of them and refuses them, whatever asks for it.
+func TestPlatformsSwitchedOff(t *testing.T) {
+	f := newAPIFixture(t, withCursor(t))
+	for _, bad := range []string{`[]`, `["curser"]`} {
+		if code, msg := f.do("PUT", "/api/settings", `{"dailyCapUsd":9,"platforms":`+bad+`}`, nil); code != http.StatusBadRequest {
+			t.Fatalf("platforms %s = %d %s", bad, code, msg)
+		}
 	}
+	var st serverState
 	f.do("GET", "/api/state", "", &st)
-	if !slices.Equal(st.Platforms, []domain.Platform{domain.PlatformCursor}) {
-		t.Fatalf("platforms = %v", st.Platforms)
+	if !slices.Equal(st.Settings.Platforms, domain.Platforms) || st.Settings.DailyCapUSD != 0 {
+		t.Fatalf("a refused change was saved: %+v", st.Settings)
+	}
+	on := []domain.Platform{domain.PlatformChatGPT, domain.PlatformCursor}
+	var saved Settings
+	if code, msg := f.do("PUT", "/api/settings", `{"platforms":["cursor","chatgpt"]}`, &saved); code != http.StatusOK || !slices.Equal(saved.Platforms, on) {
+		t.Fatalf("PUT = %d %s", code, msg)
+	}
+	st = serverState{}
+	f.do("GET", "/api/state", "", &st)
+	if !slices.Equal(st.Settings.Platforms, on) {
+		t.Fatalf("platforms = %v", st.Settings.Platforms)
 	}
 	if len(st.Models) != 1 || len(st.Models[domain.AgentPi]) == 0 {
 		t.Fatalf("models = %v", st.Models)
 	}
 	for _, m := range st.Models[domain.AgentPi] {
-		if !strings.HasPrefix(m, domain.CursorModelPrefix) {
+		if p, _ := domain.PiModel(m); !slices.Contains(on, p) {
 			t.Errorf("the picker offers %s", m)
 		}
 	}
@@ -94,16 +108,15 @@ func TestOnlyCursorAllowed(t *testing.T) {
 	proj := fmt.Sprintf("/api/projects/%d", p.ID)
 	for _, tc := range []struct{ method, path, body, names string }{
 		{"POST", "/api/accounts", `{"label":"x","token":"sk-ant"}`, "Claude"},
-		{"POST", "/api/accounts/chatgpt/signin", `{}`, "the ChatGPT plan"},
 		{"POST", "/api/skills/benchmark", ``, "Claude"},
 		{"PATCH", proj, `{"agent":"claude","model":"opus"}`, "Claude"},
 		{"PATCH", proj, `{"model":"openai/gpt-5.5"}`, "OpenRouter"},
 		{"POST", proj + "/tickets", `{"idea":"an idea","agent":"claude","model":"opus"}`, "Claude"},
-		{"POST", proj + "/tickets", `{"idea":"an idea","agent":"pi","model":"chatgpt/gpt-5.5"}`, "the ChatGPT plan"},
+		{"POST", proj + "/tickets", `{"idea":"an idea","agent":"pi","model":"openai/gpt-5.5"}`, "OpenRouter"},
 		{"POST", proj + "/schedules", `{"name":"s","prompt":"p","cron":"0 9 * * *","agent":"claude","model":"opus"}`, "Claude"},
 	} {
 		code, msg := f.do(tc.method, tc.path, tc.body, nil)
-		if want := "this server may not use " + tc.names; code != http.StatusBadRequest || !strings.Contains(msg, want) || !strings.Contains(msg, "allows only Cursor") {
+		if want := "this server may not use " + tc.names; code != http.StatusBadRequest || !strings.Contains(msg, want) || !strings.Contains(msg, "use the ChatGPT plan or Cursor instead") {
 			t.Errorf("%s %s %s = %d %s, want 400 with %q", tc.method, tc.path, tc.body, code, msg, want)
 		}
 	}
@@ -118,22 +131,22 @@ func TestOnlyCursorAllowed(t *testing.T) {
 	if code, msg := f.do("POST", "/api/accounts/cursor", `{"key":"good"}`, nil); code != http.StatusOK {
 		t.Fatalf("a Cursor key = %d %s", code, msg)
 	}
+	if code, msg := f.do("POST", "/api/accounts/chatgpt/signin", `{}`, nil); code != http.StatusOK {
+		t.Fatalf("a ChatGPT sign-in = %d %s", code, msg)
+	}
 }
 
-// Every platform is offered when the setup limits none, and Cursor's chips
+// Every platform is offered until one is switched off, and Cursor's chips
 // can be replaced.
 func TestEveryPlatformByDefault(t *testing.T) {
 	f := newAPIFixture(t)
 	if code, body := f.do("PUT", "/api/settings", `{"cursorModels":["cursor/auto-smart","composer-3"]}`, nil); code != http.StatusOK {
 		t.Fatalf("PUT = %d %s", code, body)
 	}
-	var st struct {
-		Models    map[domain.AgentKind][]string `json:"models"`
-		Platforms []domain.Platform             `json:"platforms"`
-	}
+	var st serverState
 	f.do("GET", "/api/state", "", &st)
 	pi := st.Models[domain.AgentPi]
-	if !slices.Equal(st.Platforms, domain.Platforms) || len(st.Models[domain.AgentClaude]) == 0 || !slices.Equal(pi[len(pi)-2:], []string{"cursor/auto-smart", "cursor/composer-3"}) {
+	if !slices.Equal(st.Settings.Platforms, domain.Platforms) || len(st.Models[domain.AgentClaude]) == 0 || !slices.Equal(pi[len(pi)-2:], []string{"cursor/auto-smart", "cursor/composer-3"}) {
 		t.Fatalf("state = %+v", st)
 	}
 }

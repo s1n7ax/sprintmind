@@ -120,7 +120,7 @@ func (o *Orchestrator) newConversation(ctx context.Context, p domain.Project, ti
 	}
 	if t.Agent == "" {
 		t.Agent, t.Model, t.Effort = p.Agent, p.Model, p.Effort
-	} else if err := o.CheckPlatform(t.Agent, t.Model); err != nil {
+	} else if err := o.CheckPlatform(ctx, t.Agent, t.Model); err != nil {
 		return domain.Ticket{}, err
 	}
 	t, err := o.st.CreateTicket(ctx, t)
@@ -241,8 +241,8 @@ func (o *Orchestrator) ask(ctx context.Context, id int64, in ManagerMessage, con
 
 // managerBlocked says why a Manager run of t cannot start now, or "".
 func (o *Orchestrator) managerBlocked(ctx context.Context, t domain.Ticket) string {
-	if err := o.CheckPlatform(t.Agent, t.Model); err != nil {
-		return strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
+	if err := o.CheckPlatform(ctx, t.Agent, t.Model); err != nil {
+		return reason(err)
 	}
 	kind := t.Agent
 	if o.cfg.FakeAgents {
@@ -255,7 +255,7 @@ func (o *Orchestrator) managerBlocked(ctx context.Context, t domain.Ticket) stri
 		}
 		if acc == nil {
 			or := ""
-			if len(o.cfg.Allowed()) > 1 {
+			if on, err := o.Platforms(ctx); err == nil && len(on) > 1 {
 				or = ", or switch this conversation to a model that runs on something else"
 			}
 			return fmt.Sprintf("Every %s account is at its usage limit; the next one resets %s. Ask again then%s.",

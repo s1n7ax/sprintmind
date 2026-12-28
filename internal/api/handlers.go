@@ -99,7 +99,7 @@ const SettingCursorModels = "cursor_models"
 
 // piModels are the Pi chips as model values (domain.PiModel): the
 // OpenRouter ids, then the ChatGPT-plan models as "chatgpt/<id>" and Cursor's
-// as "cursor/<id>", without those of a platform this server may not use. Each
+// as "cursor/<id>", without those of a platform switched off in Settings. Each
 // list is its setting when set, else the default.
 func (s *Server) piModels(ctx context.Context) []string {
 	list := func(key string, def []string) []string {
@@ -115,14 +115,14 @@ func (s *Server) piModels(ctx context.Context) []string {
 	for _, id := range list(SettingCursorModels, cursorModels) {
 		out = append(out, domain.CursorModelPrefix+id)
 	}
-	return slices.DeleteFunc(out, func(m string) bool { return s.Orch.CheckPlatform(domain.AgentPi, m) != nil })
+	return slices.DeleteFunc(out, func(m string) bool { return s.Orch.CheckPlatform(ctx, domain.AgentPi, m) != nil })
 }
 
-// offered are the models the picker lists for each agent; an agent this
-// server may not use at all has none.
+// offered are the models the picker lists for each agent; an agent whose
+// every platform is switched off has none.
 func (s *Server) offered(ctx context.Context) map[domain.AgentKind][]string {
 	m := map[domain.AgentKind][]string{}
-	if s.Orch.CheckAllowed(domain.PlatformClaude) == nil {
+	if s.Orch.CheckAllowed(ctx, domain.PlatformClaude) == nil {
 		m[domain.AgentClaude] = models[domain.AgentClaude]
 	}
 	if pi := s.piModels(ctx); len(pi) > 0 {
@@ -133,7 +133,7 @@ func (s *Server) offered(ctx context.Context) map[domain.AgentKind][]string {
 
 // checkChoice completes and checks the agent and model a project or schedule
 // is saved with: none means Claude, or the first model this server offers
-// where Claude is not allowed.
+// where Claude is switched off.
 func (s *Server) checkChoice(ctx context.Context, agent *domain.AgentKind, model *string) error {
 	if *agent == "" {
 		*agent = domain.AgentClaude
@@ -141,7 +141,7 @@ func (s *Server) checkChoice(ctx context.Context, agent *domain.AgentKind, model
 			*agent, *model = domain.AgentPi, m[domain.AgentPi][0]
 		}
 	}
-	return s.Orch.CheckPlatform(*agent, *model)
+	return s.Orch.CheckPlatform(ctx, *agent, *model)
 }
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
@@ -182,7 +182,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 	}
 	return ok(w, map[string]any{
 		"version": s.Version, "projects": projects, "accounts": accounts, "githubTokens": tokens, "settings": settings,
-		"models": s.offered(ctx), "efforts": efforts, "platforms": s.Orch.Platforms(), "previewUrls": s.PreviewURLs, "vapidPublicKey": vapid, "preview": s.Orch.Preview(),
+		"models": s.offered(ctx), "efforts": efforts, "previewUrls": s.PreviewURLs, "vapidPublicKey": vapid, "preview": s.Orch.Preview(),
 		// Agents listed here see images only with the listed models; every
 		// model of an agent not listed sees them.
 		"imageModels": map[domain.AgentKind][]string{domain.AgentPi: s.Orch.PiImageModels()},
@@ -1014,7 +1014,7 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	if err := s.Orch.CheckAllowed(domain.PlatformClaude); err != nil {
+	if err := s.Orch.CheckAllowed(r.Context(), domain.PlatformClaude); err != nil {
 		return err
 	}
 	in.Token = strings.TrimSpace(in.Token)
@@ -1041,7 +1041,7 @@ func (s *Server) beginChatGPTSignIn(w http.ResponseWriter, r *http.Request) erro
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	if err := s.Orch.CheckAllowed(domain.PlatformChatGPT); err != nil {
+	if err := s.Orch.CheckAllowed(r.Context(), domain.PlatformChatGPT); err != nil {
 		return err
 	}
 	si, err := s.ChatGPT.Begin(r.Context(), in.AccountID)
@@ -1062,7 +1062,7 @@ func (s *Server) finishChatGPTSignIn(w http.ResponseWriter, r *http.Request) err
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	if err := s.Orch.CheckAllowed(domain.PlatformChatGPT); err != nil {
+	if err := s.Orch.CheckAllowed(r.Context(), domain.PlatformChatGPT); err != nil {
 		return err
 	}
 	a, err := s.ChatGPT.Finish(r.Context(), r.PathValue("sid"), in.Address, in.Label)
@@ -1095,7 +1095,7 @@ func (s *Server) saveCursorKey(w http.ResponseWriter, r *http.Request, id int64)
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	if err := s.Orch.CheckAllowed(domain.PlatformCursor); err != nil {
+	if err := s.Orch.CheckAllowed(r.Context(), domain.PlatformCursor); err != nil {
 		return err
 	}
 	a, err := s.Cursor.Save(r.Context(), id, in.Label, in.Key)
@@ -1217,6 +1217,9 @@ type Settings struct {
 	// SkillsRepo is the agent config repo ("owner/name"); empty means runs use
 	// the built-in skills.
 	SkillsRepo string `json:"skillsRepo"`
+	// Platforms are the AI services switched on: the only ones this server
+	// may send code to.
+	Platforms []domain.Platform `json:"platforms"`
 }
 
 func (s *Server) settings(ctx context.Context) (Settings, error) {
@@ -1231,6 +1234,9 @@ func (s *Server) settings(ctx context.Context) (Settings, error) {
 		}
 		st.MaxParallelRuns, st.MaxParallelRunsDefault, st.MaxParallelRunsSet = l.Effective(), l.Default, l.Set > 0
 		if st.QuestionLaneRuns, err = s.Orch.QuestionLane(ctx); err != nil {
+			return st, err
+		}
+		if st.Platforms, err = s.Orch.Platforms(ctx); err != nil {
 			return st, err
 		}
 	}
@@ -1293,6 +1299,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		MaxParallelRuns *int `json:"maxParallelRuns"`
 		// QuestionLaneRuns sets the question lane's size; 0 turns it off.
 		QuestionLaneRuns *int `json:"questionLaneRuns"`
+		// Platforms switches these AI services on and every other one off.
+		Platforms *[]domain.Platform `json:"platforms"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -1305,6 +1313,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	if in.QuestionLaneRuns != nil {
 		if err := orchestrator.CheckQuestionLane(*in.QuestionLaneRuns); err != nil {
+			return err
+		}
+	}
+	if in.Platforms != nil {
+		if err := orchestrator.CheckPlatforms(*in.Platforms); err != nil {
 			return err
 		}
 	}
@@ -1355,6 +1368,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	if in.QuestionLaneRuns != nil {
 		if err := s.Orch.SetQuestionLane(ctx, *in.QuestionLaneRuns); err != nil {
+			return err
+		}
+	}
+	if in.Platforms != nil {
+		if err := s.Orch.SetPlatforms(ctx, *in.Platforms); err != nil {
 			return err
 		}
 	}
@@ -1478,7 +1496,7 @@ func (s *Server) startBench(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	if err := s.Orch.CheckAllowed(domain.PlatformClaude); err != nil {
+	if err := s.Orch.CheckAllowed(r.Context(), domain.PlatformClaude); err != nil {
 		return err
 	}
 	started, err := s.Bench.Start(r.Context(), in.Skills)

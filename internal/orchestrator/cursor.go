@@ -17,31 +17,6 @@ type Cursor interface {
 	Recheck(ctx context.Context, accountID int64) error
 }
 
-// CheckPlatform refuses a choice of agent and model that runs on a platform
-// this server may not send code to (config allowedPlatforms).
-func (o *Orchestrator) CheckPlatform(agent domain.AgentKind, model string) error {
-	p := domain.PlatformOf(agent, model)
-	if p == "" {
-		return nil
-	}
-	return o.CheckAllowed(p)
-}
-
-// CheckAllowed refuses platform p when this server may not use it.
-func (o *Orchestrator) CheckAllowed(p domain.Platform) error {
-	if o.cfg.Allows(p) {
-		return nil
-	}
-	var names []string
-	for _, a := range o.cfg.Allowed() {
-		names = append(names, a.Label())
-	}
-	return invalid("this server may not use %s; its setup allows only %s", p.Label(), strings.Join(names, ", "))
-}
-
-// Platforms lists the platforms this server may use.
-func (o *Orchestrator) Platforms() []domain.Platform { return o.cfg.Allowed() }
-
 // cursorEnv adds what a Pi run on Cursor needs to env. The run stays on this
 // computer even when the repository's own settings ask for Cursor's cloud,
 // and it takes Cursor rules from the repository and the user's company, not
