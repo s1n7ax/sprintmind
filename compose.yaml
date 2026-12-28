@@ -1,0 +1,88 @@
+# Sprintmind on your own computer: https://github.com/s1n7ax/sprintmind/blob/main/docs/self-host.md
+#
+#   docker compose up -d
+#
+# The first start takes some minutes, because the container builds the app.
+# Then it is at http://localhost:7700, and it keeps itself up to date.
+#
+# Optional settings go into a file named .env next to this one:
+#
+#   SPRINTMIND_PLATFORMS=cursor          use only these AI services
+#                                        (claude, chatgpt, cursor, openrouter)
+#   COMPOSE_PROFILES=phone               let devices on your local network open the app
+#   SPRINTMIND_PHONE_HOST=my-mac.local   the name they find this computer at
+name: sprintmind
+
+services:
+  app:
+    image: nixos/nix:2.36.1@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90
+    # The volume brings its own version of the app; the first start installs it.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        app=/nix/var/nix/profiles/sprintmind
+        [ -e $$app ] || nix --extra-experimental-features 'nix-command flakes' build --print-build-logs --profile $$app "$$SPRINTMIND_FLAKE#container" || exit 1
+        exec $$app/bin/sprintmind-container
+    environment:
+      SPRINTMIND_FLAKE: ${SPRINTMIND_FLAKE:-github:s1n7ax/sprintmind}
+      SPRINTMIND_PLATFORMS: ${SPRINTMIND_PLATFORMS:-}
+      SPRINTMIND_PHONE_HOST: ${SPRINTMIND_PHONE_HOST:-}
+    ports:
+      # Only this computer can reach the app and its previews.
+      - 127.0.0.1:7700:7700
+      - 127.0.0.1:7702:7702
+    volumes:
+      - nix:/nix
+      - data:/var/lib/sprintmind
+    # Every agent runs in a sandbox of its own (bubblewrap), which Docker's
+    # defaults do not allow. The container gets no extra capability, and the
+    # app and its agents run in it without any.
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD, /nix/var/nix/profiles/sprintmind/bin/sprintmind, healthcheck, --url, "http://127.0.0.1:7700"]
+      interval: 30s
+      start_period: 1h
+      start_interval: 5s
+
+  # Phone access: HTTPS for the local network, off until .env turns it on.
+  phone:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles: [phone]
+    ports:
+      - 7743:7743
+      - 7744:7744
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - caddy:/data
+    restart: unless-stopped
+
+configs:
+  caddyfile:
+    content: |
+      {
+        admin off
+        auto_https disable_redirects
+        skip_install_trust
+      }
+      https://${SPRINTMIND_PHONE_HOST:-localhost}:7743 {
+        tls internal
+        reverse_proxy app:7700
+      }
+      https://${SPRINTMIND_PHONE_HOST:-localhost}:7744 {
+        tls internal
+        reverse_proxy app:7702
+      }
+
+volumes:
+  nix:
+  data:
+  caddy:

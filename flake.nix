@@ -50,6 +50,16 @@
 
       baseVersion =
         if builtins.pathExists ./VERSION then lib.trim (builtins.readFile ./VERSION) else "0.0.0";
+      containerFor =
+        pkgs: revision:
+        import ./nix/container.nix {
+          inherit lib pkgs revision;
+          inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) sprintmind;
+          runtime = import ./nix/runtime.nix {
+            inherit lib pkgs;
+            inherit (self.inputs) nixpkgs-claude;
+          };
+        };
       version = "${baseVersion}+${self.shortRev or self.dirtyShortRev or "dirty"}";
     in
     {
@@ -61,6 +71,8 @@
             buildGoModule = pkgs.buildGoModule.override { go = goFor pkgs; };
           };
           default = sprintmind;
+          # What the container of compose.yaml runs.
+          container = containerFor pkgs (self.rev or self.dirtyRev or "");
         }
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           # DigitalOcean custom image (qcow2.gz) of the example droplet host.
@@ -90,6 +102,10 @@
         {
           inherit sprintmind;
           vm = import ./nix/tests/vm.nix { inherit self pkgs; };
+          container-vm = import ./nix/tests/container.nix {
+            inherit pkgs;
+            containerFor = containerFor pkgs;
+          };
 
           # go vet + go test with the same sources and modules as the package.
           go = sprintmind.overrideAttrs (old: {

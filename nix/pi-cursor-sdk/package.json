@@ -1,0 +1,7 @@
+{
+  "name": "sprintmind-pi-cursor-sdk",
+  "private": true,
+  "dependencies": {
+    "pi-cursor-sdk": "0.5.72"
+  }
+}

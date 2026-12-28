@@ -20,32 +20,14 @@ let
     types
     ;
 
-  # Claude Code built from the pinned nixpkgs master manifest (the
-  # nixpkgs-claude flake input) with this nixpkgs' dependencies, used only
-  # while it is newer than the channel's. Once nixos-unstable catches up,
-  # the channel's claude-code is the default again with no change here.
-  claudeManifest = lib.importJSON "${self.inputs.nixpkgs-claude}/pkgs/by-name/cl/claude-code/manifest.zst.json";
-  defaultClaudePackage =
-    if lib.versionOlder pkgs.claude-code.version claudeManifest.version then
-      pkgs.claude-code.override { manifest = claudeManifest; }
-    else
-      pkgs.claude-code;
+  runtime = import ./runtime.nix {
+    inherit lib pkgs;
+    inherit (self.inputs) nixpkgs-claude;
+  };
 
   stateDir = cfg.dataDir;
   credDir = "/run/credentials/sprintmind.service";
   appURL = "http://127.0.0.1:${toString cfg.port}";
-
-  sandboxEnv = pkgs.buildEnv {
-    name = "sprintmind-sandbox-env";
-    paths = cfg.extraSandboxPackages;
-    pathsToLink = [
-      "/bin"
-      "/share"
-      "/etc"
-      "/lib"
-    ];
-    ignoreCollisions = true;
-  };
 
   # The Config contract of docs/architecture.md. Secrets are never inlined:
   # the app reads them from the files named here (systemd credentials).
@@ -59,12 +41,13 @@ let
       runTimeoutMinutes
       sandboxPaths
       browserMcpServers
+      allowedPlatforms
       ;
     claudeBin = lib.getExe cfg.claudePackage;
     piBin = lib.getExe cfg.piPackage;
     bwrapBin = lib.getExe cfg.bubblewrapPackage;
-    # Bound read-only (it lives in /nix/store); its bin/ is the sandbox PATH.
-    sandboxEnv = "${sandboxEnv}";
+    inherit (runtime) piCursorExtension;
+    sandboxEnv = "${runtime.sandboxEnv cfg.extraSandboxPackages}";
     mcpServers = lib.mapAttrs (_: s: {
       inherit (s) command args env;
     }) cfg.mcpServers;
@@ -82,16 +65,7 @@ let
 
   configFile = pkgs.writeText "sprintmind-config.json" (builtins.toJSON appConfig);
 
-  autoDeployScript = pkgs.writeShellApplication {
-    name = "sprintmind-auto-deploy";
-    runtimeInputs = [
-      pkgs.curl
-      pkgs.jq
-      pkgs.coreutils
-      cfg.package
-    ];
-    text = builtins.readFile ./auto-deploy.sh;
-  };
+  autoDeployScript = runtime.autoDeploy cfg.package;
 
   tailscaleServeScript = pkgs.writeShellApplication {
     name = "sprintmind-tailscale-serve";
@@ -189,6 +163,23 @@ in
       description = "Minutes an agent run may take before it is stopped. A project can set its own limit in the app.";
     };
 
+    allowedPlatforms = mkOption {
+      type = types.listOf (
+        types.enum [
+          "claude"
+          "chatgpt"
+          "cursor"
+          "openrouter"
+        ]
+      );
+      default = [ ];
+      example = [ "cursor" ];
+      description = ''
+        AI services the app may send code to. The app offers no other one and
+        refuses to run on it. Empty allows every one.
+      '';
+    };
+
     githubTokenFile = mkOption {
       type = types.nullOr types.path;
       default = null;
@@ -225,7 +216,7 @@ in
 
     claudePackage = mkOption {
       type = types.package;
-      default = defaultClaudePackage;
+      default = runtime.claudePackage;
       defaultText = literalMD "`pkgs.claude-code`, or the `nixpkgs-claude` input's claude-code while it is newer";
       description = "The claude-code package to use.";
     };
@@ -234,18 +225,7 @@ in
 
     mcpServers = mkOption {
       type = types.attrsOf mcpServerType;
-      default = {
-        playwright = {
-          # The nixpkgs wrapper pins PLAYWRIGHT_BROWSERS_PATH to
-          # playwright-driver.browsers and defaults to chromium.
-          command = lib.getExe pkgs.playwright-mcp;
-          args = [
-            "--headless"
-            "--browser"
-            "chromium"
-          ];
-        };
-      };
+      default = runtime.mcpServers;
       defaultText = lib.literalExpression ''
         {
           playwright = {
@@ -266,37 +246,7 @@ in
 
     extraSandboxPackages = mkOption {
       type = types.listOf types.package;
-      default = with pkgs; [
-        bashInteractive
-        coreutils
-        findutils
-        diffutils
-        gnugrep
-        gnused
-        gawk
-        gnutar
-        gzip
-        xz
-        unzip
-        which
-        file
-        less
-        procps
-        git
-        openssh
-        curl
-        jq
-        cacert
-        nodejs
-        gnumake
-        gcc
-        ripgrep
-        fd
-        python3
-        # uvx starts Python MCP servers added in Settings, as npx does Node ones.
-        uv
-        go
-      ];
+      default = runtime.sandboxPackages;
       defaultText = lib.literalMD "git, coreutils, bash, nodejs, gnumake, gcc, ripgrep, python3, uv, go and common CLI tools";
       description = ''
         Packages on the sandbox PATH. They are joined into one buildEnv in
