@@ -14,6 +14,7 @@ import (
 
 	"github.com/s1n7ax/sprintmind/internal/addedmcp"
 	"github.com/s1n7ax/sprintmind/internal/chatgpt"
+	"github.com/s1n7ax/sprintmind/internal/cursor"
 	"github.com/s1n7ax/sprintmind/internal/domain"
 	"github.com/s1n7ax/sprintmind/internal/orchestrator"
 	"github.com/s1n7ax/sprintmind/internal/skills"
@@ -28,6 +29,8 @@ type Push interface {
 	Prefs(ctx context.Context) (map[string]bool, error)
 	SetPrefs(ctx context.Context, prefs map[string]bool) error
 	Test(ctx context.Context) error
+	// Notify sends a notification of kind ev when the user has it on.
+	Notify(ctx context.Context, ev domain.NotifyEvent, title, body, url string)
 }
 
 // GitHubTokens manages the GitHub tokens; secrets never come back out.
@@ -56,6 +59,8 @@ type Server struct {
 	Push  Push
 	// ChatGPT signs ChatGPT accounts in.
 	ChatGPT *chatgpt.Service
+	// Cursor checks and stores Cursor keys.
+	Cursor  *cursor.Service
 	Auth    *Auth
 	SPA     fs.FS // the built frontend (index.html at its root)
 	Log     *slog.Logger
@@ -67,6 +72,9 @@ type Server struct {
 	// System reads the server's latest CPU, RAM and disk sample; nil means
 	// every value is unavailable.
 	System func() sysstat.Sample
+	// PreviewURLs are the addresses the preview is served at; the frontend
+	// takes the one on the host the app was opened at.
+	PreviewURLs []string
 }
 
 // Handler returns the HTTP handler.
@@ -88,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/logout", s.logout)
 	h("GET /api/idle", s.idle)
 	h("POST /api/drain", s.drain)
+	h("POST /api/update-failed", s.updateFailed)
 	h("GET /api/state", s.state)
 	mux.HandleFunc("GET /api/events", s.events)
 
@@ -151,6 +160,8 @@ func (s *Server) Handler() http.Handler {
 	h("DELETE /api/accounts/{aid}", s.deleteAccount)
 	h("POST /api/accounts/chatgpt/signin", s.beginChatGPTSignIn)
 	h("POST /api/accounts/chatgpt/signin/{sid}", s.finishChatGPTSignIn)
+	h("POST /api/accounts/cursor", s.addCursorKey)
+	h("PUT /api/accounts/{aid}/key", s.replaceCursorKey)
 	h("GET /api/github/tokens", s.listGitHubTokens)
 	h("POST /api/github/tokens", s.addGitHubToken)
 	h("DELETE /api/github/tokens/{tid}", s.deleteGitHubToken)
@@ -252,7 +263,7 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		code = he.code
 	case errors.Is(err, store.ErrNotFound):
 		code = http.StatusNotFound
-	case errors.Is(err, orchestrator.ErrInvalid), errors.Is(err, skills.ErrInvalid), errors.Is(err, addedmcp.ErrInvalid), errors.Is(err, chatgpt.ErrInvalid):
+	case errors.Is(err, orchestrator.ErrInvalid), errors.Is(err, skills.ErrInvalid), errors.Is(err, addedmcp.ErrInvalid), errors.Is(err, chatgpt.ErrInvalid), errors.Is(err, cursor.ErrInvalid):
 		code = http.StatusBadRequest
 	case errors.Is(err, orchestrator.ErrNotActive), errors.Is(err, orchestrator.ErrRunEnded), errors.Is(err, orchestrator.ErrNotDelivered), errors.Is(err, orchestrator.ErrBusy), errors.Is(err, orchestrator.ErrStarted):
 		code = http.StatusConflict

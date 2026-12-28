@@ -69,22 +69,53 @@ const (
 	AgentFake   AgentKind = "fake"
 )
 
-// Platform is where a Pi run's model is served and paid for.
+// Platform is where a run's model is served and paid for: the AI service the
+// run sends code to.
 type Platform string
 
 const (
+	// PlatformClaude is Anthropic, on a Claude account; only Claude runs
+	// use it.
+	PlatformClaude Platform = "claude"
 	// PlatformChatGPT serves the model on a ChatGPT account's included
 	// usage (Sign in with ChatGPT on pi's openai provider).
 	PlatformChatGPT Platform = "chatgpt"
 	// PlatformOpenRouter serves the model through OpenRouter, billed per
 	// token.
 	PlatformOpenRouter Platform = "openrouter"
+	// PlatformCursor serves the model through Cursor, billed to the Cursor
+	// account whose API key the run uses.
+	PlatformCursor Platform = "cursor"
 )
+
+// Platforms lists every platform in the order the app offers them:
+// subscriptions first, pay-per-token last.
+var Platforms = []Platform{PlatformClaude, PlatformChatGPT, PlatformCursor, PlatformOpenRouter}
+
+// Label is how the app names the platform to the user.
+func (p Platform) Label() string {
+	switch p {
+	case PlatformClaude:
+		return "Claude"
+	case PlatformChatGPT:
+		return "the ChatGPT plan"
+	case PlatformCursor:
+		return "Cursor"
+	case PlatformOpenRouter:
+		return "OpenRouter"
+	}
+	return string(p)
+}
 
 // ChatGPTModelPrefix starts a Pi model value that runs on the ChatGPT plan:
 // "chatgpt/gpt-6.2-sol" is OpenAI's "gpt-6.2-sol" on a ChatGPT account.
-// Every other Pi model value is an OpenRouter model id, as it always was.
+// A value that starts with no platform's prefix is an OpenRouter model id, as
+// it always was.
 const ChatGPTModelPrefix = "chatgpt/"
+
+// CursorModelPrefix starts a Pi model value that runs on Cursor:
+// "cursor/composer-2.5" is Cursor's "composer-2.5".
+const CursorModelPrefix = "cursor/"
 
 // PiModel splits a Pi model value into its platform and the model id pi
 // gets with --model.
@@ -92,13 +123,28 @@ func PiModel(model string) (Platform, string) {
 	if id, ok := strings.CutPrefix(model, ChatGPTModelPrefix); ok {
 		return PlatformChatGPT, id
 	}
+	if id, ok := strings.CutPrefix(model, CursorModelPrefix); ok {
+		return PlatformCursor, id
+	}
 	return PlatformOpenRouter, model
+}
+
+// PlatformOf is the platform a run of agent with model uses; "" for the fake
+// agent, which uses none.
+func PlatformOf(agent AgentKind, model string) Platform {
+	switch agent {
+	case AgentClaude:
+		return PlatformClaude
+	case AgentPi:
+		p, _ := PiModel(model)
+		return p
+	}
+	return ""
 }
 
 // OnChatGPT reports whether a run of agent with model uses the ChatGPT plan.
 func OnChatGPT(agent AgentKind, model string) bool {
-	p, _ := PiModel(model)
-	return agent == AgentPi && p == PlatformChatGPT
+	return PlatformOf(agent, model) == PlatformChatGPT
 }
 
 // Project is one GitHub repository.
@@ -513,7 +559,7 @@ type MessageData struct {
 	Ticket int64 `json:"ticket,omitempty"`
 }
 
-// AccountKind says which subscription an account logs in to.
+// AccountKind says which service an account logs in to.
 type AccountKind string
 
 const (
@@ -521,17 +567,25 @@ const (
 	AccountClaude AccountKind = "claude"
 	// AccountChatGPT is a ChatGPT plan, for Pi runs on the ChatGPT plan.
 	AccountChatGPT AccountKind = "chatgpt"
+	// AccountCursor is a Cursor API key, for Pi runs on Cursor.
+	AccountCursor AccountKind = "cursor"
 )
 
 // Label is how the app names the kind to the user.
 func (k AccountKind) Label() string {
-	if k == AccountChatGPT {
+	switch k {
+	case AccountChatGPT:
 		return "ChatGPT"
+	case AccountCursor:
+		return "Cursor"
 	}
 	return "Claude"
 }
 
-// Account is a subscription login runs use and rotate between.
+// ReposUnknown is Account.Repos when Cursor did not say what a key reaches.
+const ReposUnknown = -1
+
+// Account is a login or key runs use and rotate between.
 type Account struct {
 	ID            int64       `json:"id"`
 	Kind          AccountKind `json:"kind"`
@@ -541,9 +595,14 @@ type Account struct {
 	Warning       bool        `json:"warning"`
 	Utilization   float64     `json:"utilization"`
 	// NeedsSignIn is set when the provider rejected the account's sign-in
-	// (revoked, or signed out); runs skip it until the user signs in again.
-	NeedsSignIn bool      `json:"needsSignIn"`
-	CreatedAt   time.Time `json:"createdAt"`
+	// or key (revoked, or signed out); runs skip it until the user signs in
+	// again or replaces the key.
+	NeedsSignIn bool `json:"needsSignIn"`
+	// Repos is how many GitHub repositories a Cursor key reaches through
+	// Cursor's own cloud agents, as Cursor said when the key was added;
+	// ReposUnknown when it did not say. 0 for every other kind.
+	Repos     int       `json:"repos"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // GitHubToken is a GitHub token added in the app, without its secret. It
@@ -734,6 +793,8 @@ const (
 	NotifyCIFailure NotifyEvent = "ci_failure"
 	// NotifyPlannedWait: a run ended in a planned wait.
 	NotifyPlannedWait NotifyEvent = "planned_wait"
+	// NotifyUpdate: a new app version could not be installed.
+	NotifyUpdate NotifyEvent = "update_failed"
 )
 
 // NotifyEvents lists every notification kind with its default.
@@ -749,6 +810,7 @@ var NotifyEvents = map[NotifyEvent]bool{
 	NotifyToken:     true,
 	NotifySkills:    true,
 	NotifyCIFailure: true,
+	NotifyUpdate:    true,
 
 	NotifyPlannedWait: false,
 }

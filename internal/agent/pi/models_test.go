@@ -14,6 +14,7 @@ openrouter  google/gemini-3-pro-image           65.5K    32.8K    yes       yes
 openrouter  openai/gpt-6.2-sol                  272K     128K     yes       yes
 openai      gpt-6.2-sol                         272K     128K     yes       yes
 openai      o3-mini                             200K     100K     yes       no
+cursor      composer-2.5                        200K     32K      yes       yes
 
 other       some/model                          1M       1M       no        yes
 `)
@@ -21,7 +22,7 @@ other       some/model                          1M       1M       no        yes
 	want := map[string]bool{
 		"anthropic/claude-sonnet-latest": true, "google/gemini-3-pro-image": true, "openai/gpt-6.2-sol": true,
 		// The same model on the ChatGPT plan is a model value of its own.
-		"chatgpt/gpt-6.2-sol": true,
+		"chatgpt/gpt-6.2-sol": true, "cursor/composer-2.5": true,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)

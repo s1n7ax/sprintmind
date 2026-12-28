@@ -3,7 +3,11 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 func TestSandboxDefaultsOn(t *testing.T) {
@@ -56,5 +60,28 @@ func TestDataDirDefaultsToTheAppsName(t *testing.T) {
 	c := Default()
 	if c.DataDir != "/var/lib/sprintmind" || c.LoginTokenFile != "/var/lib/sprintmind/login-token" {
 		t.Fatalf("DataDir = %q, LoginTokenFile = %q", c.DataDir, c.LoginTokenFile)
+	}
+}
+
+func TestAllowedPlatforms(t *testing.T) {
+	load := func(body string) (Config, error) {
+		p := filepath.Join(t.TempDir(), "c.json")
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(p)
+	}
+	for _, body := range []string{`{}`, `{"allowedPlatforms":[]}`} {
+		if c, err := load(body); err != nil || !slices.Equal(c.Allowed(), domain.Platforms) {
+			t.Fatalf("%s: allowed = %v, %v; want every platform", body, c.Allowed(), err)
+		}
+	}
+	c, err := load(`{"allowedPlatforms":["cursor"]}`)
+	if err != nil || !c.Allows(domain.PlatformCursor) || c.Allows(domain.PlatformClaude) || len(c.Allowed()) != 1 {
+		t.Fatalf("allowed = %v, %v", c.Allowed(), err)
+	}
+	// A typing mistake stops the server instead of opening or closing it.
+	if _, err := load(`{"allowedPlatforms":["curser"]}`); err == nil || !strings.Contains(err.Error(), `"curser"`) {
+		t.Fatalf("err = %v", err)
 	}
 }

@@ -25,6 +25,8 @@ func accountKind(agent domain.AgentKind, model string) domain.AccountKind {
 		return domain.AccountClaude
 	case domain.OnChatGPT(agent, model):
 		return domain.AccountChatGPT
+	case domain.PlatformOf(agent, model) == domain.PlatformCursor:
+		return domain.AccountCursor
 	}
 	return ""
 }
@@ -74,6 +76,9 @@ func (o *Orchestrator) pickAccount(ctx context.Context, kind domain.AccountKind)
 	}
 	if warned != nil {
 		return warned, time.Time{}, nil
+	}
+	if earliest.IsZero() && kind == domain.AccountCursor {
+		return nil, time.Time{}, errors.New("Cursor rejects every key you added: replace one in Settings")
 	}
 	if earliest.IsZero() {
 		return nil, time.Time{}, fmt.Errorf("every %s account needs a new sign-in: sign in again in Settings", kind.Label())

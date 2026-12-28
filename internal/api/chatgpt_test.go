@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -25,7 +26,7 @@ type apiFixture struct {
 	h  http.Handler
 }
 
-func newAPIFixture(t *testing.T) *apiFixture {
+func newAPIFixture(t *testing.T, opts ...func(*config.Config, *Server)) *apiFixture {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
 	if err != nil {
@@ -45,9 +46,12 @@ func newAPIFixture(t *testing.T) *apiFixture {
 	t.Cleanup(auth.Close)
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
-	o := orchestrator.New(orchestrator.Options{Config: cfg, Store: st})
-	srv := &Server{Auth: &Auth{Token: "tok", Secret: []byte("s")}, Orch: o, Store: st,
+	srv := &Server{Auth: &Auth{Token: "tok", Secret: []byte("s")}, Store: st, Log: slog.New(slog.DiscardHandler),
 		ChatGPT: &chatgpt.Service{St: st, AuthURL: auth.URL}}
+	for _, opt := range opts {
+		opt(&cfg, srv)
+	}
+	srv.Orch = orchestrator.New(orchestrator.Options{Config: cfg, Store: st})
 	return &apiFixture{t: t, st: st, h: srv.Handler()}
 }
 
@@ -95,8 +99,8 @@ func TestPiModelChipsNameTheirPlatform(t *testing.T) {
 	}
 	f.do("GET", "/api/state", "", &st)
 	want := append(slices.Clone(models[domain.AgentPi]), "chatgpt/gpt-6.2-astra", "chatgpt/o3")
-	if !slices.Equal(st.Models[domain.AgentPi], want) {
-		t.Fatalf("pi chips = %v, want %v", st.Models[domain.AgentPi], want)
+	if !slices.Equal(st.Models[domain.AgentPi][:len(want)], want) {
+		t.Fatalf("pi chips = %v, want them to start with %v", st.Models[domain.AgentPi], want)
 	}
 	f.do("PUT", "/api/settings", `{"chatgptModels":[]}`, &s)
 	f.do("GET", "/api/state", "", &st)

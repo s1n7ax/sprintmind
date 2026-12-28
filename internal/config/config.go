@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
 // MCPServer is one MCP server agents may use.
@@ -39,13 +42,22 @@ type Config struct {
 	// OpenAIAuthURL is OpenAI's sign-in server, which ChatGPT accounts sign
 	// in and refresh at (default https://auth.openai.com; e2e uses a fake).
 	OpenAIAuthURL string `json:"openaiAuthUrl"`
+	// CursorAPIURL is Cursor's API, where a Cursor key is checked (default
+	// https://api.cursor.com; tests use a fake).
+	CursorAPIURL string `json:"cursorApiUrl"`
+	// AllowedPlatforms are the AI services this server may send code to;
+	// empty allows every one (domain.Platforms).
+	AllowedPlatforms []domain.Platform `json:"allowedPlatforms"`
 	// LoginTokenFile holds the token that pairs a browser and authenticates
 	// host scripts; empty means <dataDir>/login-token, created on first start.
 	LoginTokenFile string `json:"loginTokenFile"`
 
 	ClaudeBin string `json:"claudeBin"`
 	PiBin     string `json:"piBin"`
-	BwrapBin  string `json:"bwrapBin"`
+	// PiCursorExtension is the folder of the pi-cursor-sdk extension, which
+	// Pi runs on Cursor load; without it they cannot start.
+	PiCursorExtension string `json:"piCursorExtension"`
+	BwrapBin          string `json:"bwrapBin"`
 	// Sandbox runs agents in bubblewrap; it defaults to true when the key
 	// is absent, and only tests or development set it to false.
 	Sandbox bool `json:"sandbox"`
@@ -66,6 +78,9 @@ type Config struct {
 	SkillsSeedDir string `json:"skillsSeedDir"`
 	PublicURL     string `json:"publicURL"`
 	PreviewURL    string `json:"previewURL"`
+	// PhonePreviewURL is the preview's address for a device that opened the
+	// app over phone access, where PreviewURL (localhost) does not lead.
+	PhonePreviewURL string `json:"phonePreviewURL"`
 
 	// FakeAgents makes every run use the fake agent (e2e tests).
 	FakeAgents bool `json:"fakeAgents"`
@@ -80,6 +95,13 @@ func Load(path string) (Config, error) {
 	}
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return c, fmt.Errorf("parse config %s: %w", path, err)
+	}
+	for _, p := range c.AllowedPlatforms {
+		// A typing mistake must not open the server to every platform, or
+		// close it without a word.
+		if !slices.Contains(domain.Platforms, p) {
+			return c, fmt.Errorf("allowedPlatforms: unknown platform %q; use any of %v", p, domain.Platforms)
+		}
 	}
 	c.defaults()
 	return c, nil
@@ -100,6 +122,7 @@ func (c *Config) defaults() {
 	def(&c.GitHubGraphQLURL, "https://api.github.com/graphql")
 	def(&c.GitURL, "https://github.com")
 	def(&c.OpenAIAuthURL, "https://auth.openai.com")
+	def(&c.CursorAPIURL, "https://api.cursor.com")
 	def(&c.ClaudeBin, "claude")
 	def(&c.PiBin, "pi")
 	def(&c.BwrapBin, "bwrap")
@@ -113,6 +136,22 @@ func (c *Config) defaults() {
 	if c.RunTimeoutMinutes <= 0 {
 		c.RunTimeoutMinutes = 120
 	}
+}
+
+// Allows reports whether the server may use platform p.
+func (c Config) Allows(p domain.Platform) bool {
+	return len(c.AllowedPlatforms) == 0 || slices.Contains(c.AllowedPlatforms, p)
+}
+
+// Allowed lists the platforms the server may use, in the app's order.
+func (c Config) Allowed() []domain.Platform {
+	out := []domain.Platform{}
+	for _, p := range domain.Platforms {
+		if c.Allows(p) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // Default returns a config with every default set.

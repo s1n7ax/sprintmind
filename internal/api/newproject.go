@@ -23,8 +23,8 @@ func (s *Server) newProject(w http.ResponseWriter, r *http.Request) error {
 	if in.Name == "" {
 		return badRequest("type a name for the new repository")
 	}
-	if in.Agent == "" {
-		in.Agent = domain.AgentClaude
+	if err := s.checkChoice(r.Context(), &in.Agent, &in.Model); err != nil {
+		return err
 	}
 	// Once GitHub has the repository it must reach the board, even when the
 	// phone drops the request meanwhile.

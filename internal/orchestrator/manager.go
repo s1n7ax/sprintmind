@@ -120,6 +120,8 @@ func (o *Orchestrator) newConversation(ctx context.Context, p domain.Project, ti
 	}
 	if t.Agent == "" {
 		t.Agent, t.Model, t.Effort = p.Agent, p.Model, p.Effort
+	} else if err := o.CheckPlatform(t.Agent, t.Model); err != nil {
+		return domain.Ticket{}, err
 	}
 	t, err := o.st.CreateTicket(ctx, t)
 	if err != nil {
@@ -239,6 +241,9 @@ func (o *Orchestrator) ask(ctx context.Context, id int64, in ManagerMessage, con
 
 // managerBlocked says why a Manager run of t cannot start now, or "".
 func (o *Orchestrator) managerBlocked(ctx context.Context, t domain.Ticket) string {
+	if err := o.CheckPlatform(t.Agent, t.Model); err != nil {
+		return strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
+	}
 	kind := t.Agent
 	if o.cfg.FakeAgents {
 		kind = domain.AgentFake
@@ -249,12 +254,12 @@ func (o *Orchestrator) managerBlocked(ctx context.Context, t domain.Ticket) stri
 			return err.Error()
 		}
 		if acc == nil {
-			other := "Pi"
-			if ak == domain.AccountChatGPT {
-				other = "Claude or a model on OpenRouter"
+			or := ""
+			if len(o.cfg.Allowed()) > 1 {
+				or = ", or switch this conversation to a model that runs on something else"
 			}
-			return fmt.Sprintf("Every %s account is at its usage limit; the next one resets %s. Ask again then, or switch this conversation to %s.",
-				ak.Label(), wait.Local().Format(time.RFC1123), other)
+			return fmt.Sprintf("Every %s account is at its usage limit; the next one resets %s. Ask again then%s.",
+				ak.Label(), wait.Local().Format(time.RFC1123), or)
 		}
 		return ""
 	}
@@ -273,7 +278,7 @@ func (o *Orchestrator) managerBlocked(ctx context.Context, t domain.Ticket) stri
 func (o *Orchestrator) reportBlocked(ctx context.Context, t domain.Ticket, m userMessage, why string) error {
 	fin := o.now()
 	status := domain.RunLimited
-	if t.Agent == domain.AgentPi && !domain.OnChatGPT(t.Agent, t.Model) {
+	if domain.PlatformOf(t.Agent, t.Model) == domain.PlatformOpenRouter {
 		status = domain.RunCapped
 	}
 	run, err := o.st.CreateRun(ctx, domain.Run{
@@ -1173,7 +1178,7 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 	case limit != nil || signInLost:
 		why, runErr := "a usage limit", "usage limit"
 		if signInLost {
-			why, runErr = "its sign-in stopped working", signInStopped
+			why, runErr = "its sign-in stopped working", signInStopped(ar.run)
 		}
 		o.finishRunRecord(ctx, ar, domain.RunLimited, runErr)
 		kind := runAccountKind(ar.run)

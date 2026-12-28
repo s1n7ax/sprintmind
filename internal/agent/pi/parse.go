@@ -110,6 +110,11 @@ type parser struct {
 	lastText string // last assistant text, the run's summary
 	lastErr  string // error of the last assistant message, if it failed
 	reply    []any  // records to write back (dialog cancellations)
+	platform domain.Platform
+	// limit is the usage limit the last model call failed with on Cursor.
+	// pi may try such a call again by itself, so it counts only when the
+	// run settles on it.
+	limit *agent.Limit
 }
 
 func (p *parser) handle(line []byte) ([]agent.Event, outcome, error) {
@@ -219,11 +224,13 @@ func (p *parser) messageEnd(m *piMessage) []agent.Event {
 			p.lastErr = "model call failed"
 		}
 		evs = append(evs, logEv(domain.EventError, p.lastErr, nil))
-		if lim := usageLimit(p.lastErr); lim != nil {
+		if p.platform == domain.PlatformCursor {
+			p.limit = cursorLimit(p.lastErr)
+		} else if lim := usageLimit(p.lastErr); lim != nil {
 			evs = append(evs, agent.Event{Limit: lim})
 		}
 	default:
-		p.lastErr = ""
+		p.lastErr, p.limit = "", nil
 	}
 	if m.Usage != nil && m.Usage.Cost.Total != 0 {
 		evs = append(evs, agent.Event{Cost: m.Usage.Cost.Total})
@@ -270,6 +277,21 @@ func usageLimit(msg string) *agent.Limit {
 		}
 	}
 	return lim
+}
+
+// cursorLimitError matches a model call that Cursor refused for its limits, as
+// pi-cursor-sdk 0.5.72 words it: the SDK's error class, the code Cursor sent,
+// or Cursor's own sentence about a usage or spending limit.
+var cursorLimitError = regexp.MustCompile(`(?i)RateLimitError|resource_exhausted|rate_limit(ed|_exceeded)|usage[ _]limit|spend(ing)? limit|usage_pricing_required`)
+
+// cursorLimit returns the limit a failed model call on Cursor reports, or
+// nil. The error carries no reset time, so the app tries the account again
+// after an hour.
+func cursorLimit(msg string) *agent.Limit {
+	if !cursorLimitError.MatchString(msg) {
+		return nil
+	}
+	return &agent.Limit{Type: "cursor"}
 }
 
 // runErr is the run's error once it settled.

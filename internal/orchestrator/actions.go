@@ -130,6 +130,9 @@ func (o *Orchestrator) CreateTicket(ctx context.Context, projectID int64, in New
 	if t.Agent == "" {
 		t.Agent, t.Model, t.Effort = p.Agent, p.Model, p.Effort
 	}
+	if err := o.CheckPlatform(t.Agent, t.Model); err != nil {
+		return domain.Ticket{}, err
+	}
 	// The images go in with the ticket, so its first run never starts
 	// without them.
 	t, err = o.st.CreateTicketWithImages(ctx, t, in.Images)
@@ -256,6 +259,11 @@ func (o *Orchestrator) PatchTicket(ctx context.Context, id int64, p TicketPatch)
 		}
 		if p.Model != nil {
 			t.Model = *p.Model
+		}
+		if p.Agent != nil || p.Model != nil {
+			if err := o.CheckPlatform(t.Agent, t.Model); err != nil {
+				return err
+			}
 		}
 		if p.Effort != nil {
 			t.Effort = *p.Effort
