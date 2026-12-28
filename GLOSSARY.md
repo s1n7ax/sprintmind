@@ -167,7 +167,7 @@ The AI services one server may send code to, fixed in that server's setup and no
 _Avoid_: provider allowlist, enabled providers
 
 **Model picker**:
-The one control, used everywhere a run's model is chosen (a new ticket, a ticket, a project's defaults, a schedule, a Manager conversation), that picks the agent, the platform, the model and the effort together: a "Runs on" switch between Claude, the ChatGPT plan and OpenRouter, then that platform's models, then the effort, so each platform is named once.
+The one control, used everywhere a run's model is chosen (a new ticket, a ticket, a project's defaults, a schedule, a Manager conversation), that picks the agent, the platform, the model and the effort together: a "Runs on" switch between Claude, the ChatGPT plan, Cursor and OpenRouter, then that platform's models, then the effort, so each platform is named once.
 _Avoid_: model chips, model selector, provider selector, agent pickers
 
 **Manager**:
@@ -261,7 +261,7 @@ One of 2–3 alternative designs built on its own branch for the user to pick fr
 _Avoid_: mockup, variant
 
 **Preview**:
-A dev server for a ticket or prototype, proxied to the user the same way the app itself is reached: over the tailnet, or on the Mac for a Mac server.
+A dev server for a ticket or prototype, proxied to the user the same way the app itself is reached: over the tailnet, or on the same computer for a local server.
 _Avoid_: demo, staging
 
 **Request changes**:
@@ -311,9 +311,13 @@ _Avoid_: org (when it may be the user), account (see Account)
 This app: the board, the tools it gives to agents, and the service that runs both on the server. It is written `sprintmind` where only lowercase letters work, such as in commands.
 _Avoid_: remote-agent (the old name, kept only where stored data depends on it), Agents
 
-**Mac server**:
-Sprintmind running on the user's own Mac for that Mac's user, reached on the Mac itself and, only when switched on, from the local network.
-_Avoid_: desktop app, local mode, work version
+**Local server**:
+Sprintmind running in Docker on the user's own computer, reached on that computer itself and, only when phone access is on, from the local network.
+_Avoid_: Mac server, desktop app, local mode, work version, container (when meaning the whole server)
+
+**Phone access**:
+The switch, off at first, that lets other devices on the local network open a local server over HTTPS.
+_Avoid_: LAN mode, remote access
 
 **App version**:
 One build of the app and its server setup that a deploy installed on the server; the server can be rolled back only to an app version it still keeps.
