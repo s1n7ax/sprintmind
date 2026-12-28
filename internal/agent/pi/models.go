@@ -54,8 +54,9 @@ func (r Runner) ImageModels(ctx context.Context, dir string, wrap func(argv, env
 // columns (provider, model, …, images) and one whitespace-separated row per
 // model. It returns the models of the app's platforms whose images column
 // is "yes", as model values: an OpenRouter id as it is, an openai model as
-// "chatgpt/<id>", a cursor one as "cursor/<id>". pi marks moving aliases with a leading "~"; they are
-// stored without it, the way model ids are passed to --model.
+// "chatgpt/<id>", a cursor one as "cursor/<id>". pi marks moving aliases with
+// a leading "~"; they are stored without it, the way model ids are passed to
+// --model.
 func ParseImageModels(out []byte) map[string]bool {
 	prefix := map[string]string{}
 	for platform, provider := range providers {

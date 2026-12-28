@@ -104,9 +104,8 @@ func (s *Store) MarkAccountNeedsSignIn(ctx context.Context, id int64) error {
 }
 
 // UpdateAccount writes an account's label, priority, usage state and
-// repository count; its
-// token and its need for a new sign-in change only through SetAccountToken
-// and MarkAccountNeedsSignIn.
+// repository count; its token and its need for a new sign-in change only
+// through SetAccountToken and MarkAccountNeedsSignIn.
 func (s *Store) UpdateAccount(ctx context.Context, a domain.Account) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE accounts SET label=?, priority=?, exhausted_till=?, warning=?, utilization=?, repos=? WHERE id=?`,
 		a.Label, a.Priority, nullTime(a.ExhaustedTill), a.Warning, a.Utilization, a.Repos, a.ID)

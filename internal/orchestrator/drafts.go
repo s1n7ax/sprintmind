@@ -54,6 +54,9 @@ func (o *Orchestrator) ToolProposeTicket(ctx context.Context, runID int64, in Pr
 	default:
 		return nil, invalid("agent %q is not claude or pi; leave it empty for the project's default", d.Agent)
 	}
+	if err := o.CheckPlatform(d.Agent, d.Model); err != nil {
+		return nil, err
+	}
 	// Serialised with creating drafts, so the loop check sees every draft.
 	o.draftMu.Lock()
 	defer o.draftMu.Unlock()

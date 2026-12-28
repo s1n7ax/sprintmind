@@ -469,7 +469,7 @@
           <section class="panel">
             <h2>Cursor keys</h2>
             <p class="muted small">
-              Pi models marked <em>Cursor</em> run on these API keys, in this order. When one hits its usage limit the run moves to the next; when all of them have, the ticket waits and tries again. Cursor bills these runs, so the spend caps here do not cover them.
+              Pi models marked <em>Cursor</em> run on these API keys, in this order. When one hits its usage limit the run moves to the next; when all of them have, the ticket waits and tries again. Cursor bills these runs.
             </p>
             <ol class="accounts">
               {#each accounts.cursor as a, i (a.id)}

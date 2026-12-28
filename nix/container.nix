@@ -58,16 +58,17 @@ let
     ];
     text = ''
       config=/run/sprintmind/config.json
-      jq --arg platforms "''${SPRINTMIND_PLATFORMS:-}" --arg phone "''${SPRINTMIND_PHONE_HOST:-}" '
+      openrouter=""
+      if [ -e ${openrouterKeyFile} ]; then
+        openrouter=${openrouterKeyFile}
+        chown sprintmind:sprintmind "$openrouter"
+        chmod 0400 "$openrouter"
+      fi
+      jq --arg platforms "''${SPRINTMIND_PLATFORMS:-}" --arg phone "''${SPRINTMIND_PHONE_HOST:-}" --arg openrouter "$openrouter" '
         .allowedPlatforms = ($platforms | ascii_downcase | [splits("[ ,]+")] | map(select(. != "")))
         | if $phone != "" then .phonePreviewURL = "https://\($phone):7744" else . end
+        | if $openrouter != "" then .openrouterKeyFile = $openrouter else . end
       ' ${config} >"$config"
-      if [ -e ${openrouterKeyFile} ]; then
-        chown sprintmind:sprintmind ${openrouterKeyFile}
-        chmod 0400 ${openrouterKeyFile}
-        jq '.openrouterKeyFile = "${openrouterKeyFile}"' "$config" >"$config.new"
-        mv "$config.new" "$config"
-      fi
 
       export HOME=${dataDir}
       export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
@@ -118,9 +119,17 @@ let
     name = "sprintmind-update";
     runtimeInputs = [
       pkgs.nix
+      pkgs.util-linux
       rebuild
     ];
     text = ''
+      # One update at a time: the user can start this script too.
+      exec 9>/run/sprintmind/update.lock
+      if ! flock --nonblock 9; then
+        echo "an update is running already" >&2
+        exit 0
+      fi
+
       export RA_FLAKE="''${SPRINTMIND_FLAKE:?SPRINTMIND_FLAKE must be set}#container"
       export RA_SYSTEM_PROFILE=${profile}
       export RA_STATE_DIR=/nix/var/sprintmind

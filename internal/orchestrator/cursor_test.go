@@ -180,4 +180,15 @@ func TestOnlyAllowedPlatformsRun(t *testing.T) {
 	if _, err := h.o.PatchTicket(h.ctx, tk.ID, TicketPatch{Agent: &claude, Model: &model}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("patch = %v", err)
 	}
+
+	// The Manager is told when it drafts such a ticket, not the user later.
+	h.cursorAccount("a", 0)
+	if _, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "draft one"}, Agent: domain.AgentPi, Model: cursorModel}); err != nil {
+		t.Fatal(err)
+	}
+	r := h.nextRun()
+	if _, err := h.o.ToolProposeTicket(h.ctx, r.ID(), ProposedTicket{Title: "t", Idea: "i", Agent: claude, Model: model}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "allows only Cursor") {
+		t.Fatalf("draft on Claude = %v", err)
+	}
+	propose(t, h, r, ProposedTicket{Title: "t", Idea: "i", Agent: domain.AgentPi, Model: cursorModel})
 }
