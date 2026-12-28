@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import { previewHref } from '../lib/preview';
   import type { PreviewInfo, Prototype } from '../lib/types';
   import Gallery from './Gallery.svelte';
 
@@ -46,7 +47,7 @@
       <div class="row spread wrap">
         <h3>{p.name}</h3>
         {#if live}
-          <a class="btn small primary" href={preview!.url} target="_blank" rel="noopener noreferrer">Open live preview</a>
+          <a class="btn small primary" href={previewHref(preview!.url, app.state?.previewUrls)} target="_blank" rel="noopener noreferrer">Open live preview</a>
         {:else if p.preview}
           <button class="btn small" type="button" disabled={busy !== null} onclick={() => start(p)}>
             {busy === p.name ? 'Starting…' : 'Start live preview'}

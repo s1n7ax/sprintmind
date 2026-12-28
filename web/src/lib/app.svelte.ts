@@ -55,6 +55,7 @@ class App {
       st.waiting ??= {};
       st.system ??= NO_SAMPLE;
       st.working ??= [];
+      st.platforms ??= [];
       this.state = st;
       this.error = null;
       dropPairing(); // signed in already: a pairing token is not needed

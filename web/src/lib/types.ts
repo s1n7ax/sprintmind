@@ -354,8 +354,11 @@ export interface MessageData {
   ticket?: number;
 }
 
-/** Which subscription an account logs in to: Claude runs use Claude accounts, Pi runs on the ChatGPT plan use ChatGPT accounts. */
-export type AccountKind = 'claude' | 'chatgpt';
+/** Which service an account logs in to: Claude runs use Claude accounts, Pi runs on the ChatGPT plan ChatGPT accounts, Pi runs on Cursor Cursor keys. */
+export type AccountKind = 'claude' | 'chatgpt' | 'cursor';
+
+/** An AI service runs can send code to (GET /api/state `platforms`: the ones this server may use). */
+export type Platform = 'claude' | 'chatgpt' | 'cursor' | 'openrouter';
 
 export interface Account {
   id: number;
@@ -365,8 +368,10 @@ export interface Account {
   exhaustedTill?: string;
   warning: boolean;
   utilization: number;
-  /** The provider rejected the account's sign-in (revoked, or signed out); runs skip it until the user signs in again. */
+  /** The provider rejected the account's sign-in or key (revoked, or signed out); runs skip it until the user signs in again or replaces the key. */
   needsSignIn: boolean;
+  /** GitHub repositories a Cursor key reaches through Cursor's own cloud agents, counted when it was added; -1 when Cursor did not say, 0 for other kinds. */
+  repos: number;
   createdAt: string;
 }
 
@@ -448,7 +453,8 @@ export type NotifyEvent =
   | 'github_token'
   | 'skills_update'
   | 'ci_failure'
-  | 'planned_wait';
+  | 'planned_wait'
+  | 'update_failed';
 
 export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   questions_waiting: 'Questions waiting for you',
@@ -463,6 +469,7 @@ export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   skills_update: 'Agent config repo could not be updated',
   ci_failure: 'CI-failure ticket created',
   planned_wait: 'Agent will continue later (planned wait)',
+  update_failed: 'The app could not update itself',
 };
 
 /** What the "CI" badge of a CI-failure ticket says on hover. */
@@ -503,6 +510,8 @@ export interface Settings {
   piModels: string[] | null;
   /** The ChatGPT-plan model chips (OpenAI model ids) set through the settings API; null when the app's own list is used. */
   chatgptModels: string[] | null;
+  /** The Cursor model chips (Cursor's model ids) set through the settings API; null when the app's own list is used. */
+  cursorModels: string[] | null;
   /** The Agent config repo ("owner/name"); empty when runs use the built-in skills. */
   skillsRepo: string;
 }
@@ -531,6 +540,10 @@ export interface AppState {
   githubTokens: GitHubToken[];
   settings: Settings;
   models: Partial<Record<AgentKind, string[]>>;
+  /** The AI services this server may use; its setup can leave some out. */
+  platforms: Platform[];
+  /** The addresses the live preview is served at (previewHref picks one). */
+  previewUrls: string[] | null;
   efforts: Partial<Record<AgentKind, string[]>>;
   /** Agents listed here see images only with the listed models; every model of an unlisted agent sees them. */
   imageModels?: Partial<Record<AgentKind, string[] | null>>;
@@ -813,6 +826,8 @@ export interface SettingsPatch {
   piModels?: string[];
   /** Replaces the ChatGPT-plan model chips (OpenAI model ids); [] goes back to the app's own list. */
   chatgptModels?: string[];
+  /** Replaces the Cursor model chips (Cursor's model ids); [] goes back to the app's own list. */
+  cursorModels?: string[];
   /** Sets the Agent config repo; "" goes back to the built-in skills. */
   skillsRepo?: string;
   /** Sets the parallel-run limit (1–20); 0 goes back to the server configuration's. */

@@ -65,7 +65,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   expect(await settingsTabs.getByRole('link').evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText.trim()))).toEqual(['Accounts', 'Runs', 'Skills', 'Project', 'Notifications', 'Appearance']);
   await expect(settingsTabs.getByRole('link', { name: 'Accounts' })).toHaveAttribute('aria-current', 'page');
   const headings = page.locator('main h2');
-  await expect(headings).toHaveText(['Claude accounts', 'ChatGPT accounts', 'GitHub tokens', 'OpenRouter (Pi)']);
+  await expect(headings).toHaveText(['Claude accounts', 'ChatGPT accounts', 'Cursor keys', 'GitHub tokens', 'OpenRouter (Pi)']);
   await expect(settingsTabs.getByRole('img')).toHaveCount(0); // no token or account has a problem
   // An MCP server added in Settings: its header value never comes back, and
   // the name of the app's own server is refused.
@@ -97,7 +97,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await expect(headings).toHaveText(['Notifications']);
   await page.goto('/#/settings/nonsense');
   await expect(page).toHaveURL(/#\/settings\/accounts$/);
-  await expect(headings).toHaveText(['Claude accounts', 'ChatGPT accounts', 'GitHub tokens', 'OpenRouter (Pi)']);
+  await expect(headings).toHaveText(['Claude accounts', 'ChatGPT accounts', 'Cursor keys', 'GitHub tokens', 'OpenRouter (Pi)']);
 
   // Add projects from the list of every token's repositories, grouped by
   // owner; each uses its own owner's token.
@@ -852,7 +852,7 @@ test('the Model picker picks where a run goes, then its model', async ({ page, r
   const runsOn = sheet.getByRole('radiogroup', { name: 'Runs on' });
   const models = sheet.getByRole('radiogroup', { name: 'Model' });
   const efforts = sheet.getByRole('radiogroup', { name: 'Effort' });
-  await expect(runsOn.getByRole('radio')).toHaveText(['Claude', 'ChatGPT plan', 'OpenRouter']);
+  await expect(runsOn.getByRole('radio')).toHaveText(['Claude', 'ChatGPT plan', 'Cursor', 'OpenRouter']);
 
   await runsOn.getByRole('radio', { name: 'ChatGPT plan' }).click();
   await expect(runsOn.getByRole('radio', { name: 'ChatGPT plan' })).toHaveAttribute('aria-checked', 'true');

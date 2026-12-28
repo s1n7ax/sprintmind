@@ -230,6 +230,8 @@ export const api = {
   accounts: () => call<Account[]>('GET', '/api/accounts'),
   addAccount: (label: string, token: string, priority = 0) =>
     call<Account>('POST', '/api/accounts', { label, token, priority }),
+  addCursorKey: (key: string, label: string) => call<Account>('POST', '/api/accounts/cursor', { key, label }),
+  replaceCursorKey: (id: number, key: string) => call<Account>('PUT', `/api/accounts/${id}/key`, { key }),
   patchAccount: (id: number, p: { label?: string; priority?: number; clearLimited?: boolean }) =>
     call<Account>('PATCH', `/api/accounts/${id}`, p),
   deleteAccount: (id: number) => call<Done<'deleted'>>('DELETE', `/api/accounts/${id}`),
