@@ -113,6 +113,7 @@ type fakeGitHub struct {
 	failState  error          // returned by SetIssueState and SetPullState when set
 	failIssue  error          // returned by CreateIssue when set
 	failUpdate error          // returned by UpdateIssue when set
+	failPull   error          // returned by Pull when set
 	titles     map[int]string // number → title
 	pulls      map[int]*PullState
 	bodies     map[int]string // PR number → body
@@ -305,6 +306,9 @@ func (g *fakeGitHub) ListPulls(context.Context, string) ([]PullState, error) {
 func (g *fakeGitHub) Pull(_ context.Context, _ string, n int) (PullState, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.failPull != nil {
+		return PullState{}, g.failPull
+	}
 	pr := g.pulls[n]
 	if pr == nil {
 		return PullState{}, fmt.Errorf("no PR %d", n)

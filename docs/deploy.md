@@ -152,6 +152,13 @@ and **New project** creates a new repository under one of the tokens' owners
   notification ("GitHub token problems" in Settings → Notifications) and
   marks the token "not working". Create a new token, add it, and remove the
   old one.
+- **Owner.** GitHub also lists public repositories of other owners for a
+  fine-grained token. The app takes the owner of the private repositories the
+  token reaches as the token's owner, and leaves the other owners' out. A token
+  that reaches no private repository gets the owner most of its repositories
+  belong to.
+- **Several tokens for one repository.** When GitHub refuses one for a missing
+  permission, the app tries the next.
 - **Repositories granted later** are picked up when **Add project** opens and
   by the daily check.
 - **No token for an owner.** Its projects stay on the board; their runs and
@@ -177,9 +184,10 @@ Each fine-grained token has one resource owner (you or an organization) and shou
 - **Pull requests:** read and write.
 - **Issues:** read and write.
 - **Commit statuses:** read.
-- **Actions:** read (CI logs).
-- **Checks:** read.
+- **Actions:** read (CI results and logs).
 - **Metadata:** read.
+
+**What a fine-grained token cannot see.** GitHub offers no permission for check runs on fine-grained tokens, so on a private repository it refuses them. The app then reads the GitHub Actions jobs and the commit statuses instead. Checks from other services (Vercel, for example) stay invisible unless the service also reports a commit status: the ticket goes on without them, and its pull request says so. Public repositories are not affected. When a token lacks a permission that is needed to read CI, the waiting ticket names the token and the permission, and goes on by itself once you grant it.
 
 Do **not** grant **Workflows**: without it, GitHub rejects any push that changes `.github/workflows`. The app also refuses agent pushes that touch `.github/`.
 

@@ -255,6 +255,8 @@ const schemaCreateIssue = `{
 
 const descCIStatus = `CI on the head commit of the ticket's pull request: overall state
 (pending | success | failure) and every check with name, status, conclusion and URL.
+actionsOnly: true means GitHub does not let the app's token see checks of services other
+than GitHub Actions; the listed ones are all it can read.
 Do not poll in a loop: the app waits for CI itself and starts a fix run when it fails.`
 
 const descCILogs = `The failing part (up to 200 lines leading to the error) of one CI check's log,

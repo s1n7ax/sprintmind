@@ -93,6 +93,28 @@ func (c *Client) WorkflowRuns(ctx context.Context, repo string, workflowID int64
 	return page.WorkflowRuns, nil
 }
 
+// commitRuns lists the workflow runs whose head is the commit sha.
+func (c *Client) commitRuns(ctx context.Context, repo, sha string) ([]WorkflowRun, error) {
+	p, err := repoPath(repo)
+	if err != nil {
+		return nil, err
+	}
+	var out []WorkflowRun
+	path := fmt.Sprintf("%s/actions/runs?head_sha=%s&per_page=100", p, url.QueryEscape(sha))
+	for i := 0; path != "" && i < maxPages; i++ {
+		var page struct {
+			WorkflowRuns []WorkflowRun `json:"workflow_runs"`
+		}
+		next, err := c.do(ctx, http.MethodGet, path, nil, &page)
+		if err != nil {
+			return nil, fmt.Errorf("workflow runs of %s@%s: %w", repo, sha, err)
+		}
+		out = append(out, page.WorkflowRuns...)
+		path = next
+	}
+	return out, nil
+}
+
 // RunJobs lists the jobs of a workflow run's latest attempt.
 func (c *Client) RunJobs(ctx context.Context, repo string, runID int64) ([]Job, error) {
 	p, err := repoPath(repo)

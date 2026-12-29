@@ -45,7 +45,7 @@
   </div>
   {#if checks.length}
     <ul class="checks">
-      {#each checks as c (c.id || c.name)}
+      {#each checks as c (`${c.id} ${c.name} ${c.url}`)}
         {@const cls = checkCls(c)}
         <li>
           <span class={['mark', cls]} aria-hidden="true">{cls === 'ok' ? '✓' : cls === 'bad' ? '✕' : '●'}</span>
@@ -54,6 +54,9 @@
         </li>
       {/each}
     </ul>
+  {/if}
+  {#if pr.actionsOnly}
+    <p class="muted small">Checks from services other than GitHub Actions cannot be seen with this GitHub token.</p>
   {/if}
   {#if isOpen(pr)}
     <div class="row wrap">

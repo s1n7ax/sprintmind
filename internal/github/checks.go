@@ -34,6 +34,10 @@ type Checks struct {
 	SHA    string     `json:"sha"`
 	State  CheckState `json:"state"`
 	Checks []Check    `json:"checks"`
+	// ActionsOnly is true when the token may not read check runs: Checks
+	// then holds GitHub Actions jobs and commit statuses, and the checks of
+	// other services are missing.
+	ActionsOnly bool `json:"actionsOnly,omitempty"`
 }
 
 type checkRun struct {
@@ -66,26 +70,23 @@ type commitStatus struct {
 // The overall state is failure when any check failed, else pending when any
 // is still running, else success. A commit with no checks at all is pending
 // (CI may not have registered yet); callers decide how long to wait.
+//
+// GitHub has no permission for check runs on fine-grained tokens, so it
+// refuses them on a private repository. The GitHub Actions jobs then stand in
+// for them, and ActionsOnly is set.
 func (c *Client) CombinedChecks(ctx context.Context, repo, sha string) (Checks, error) {
 	p, err := repoPath(repo)
 	if err != nil {
 		return Checks{}, err
 	}
-	out := Checks{SHA: sha, Checks: []Check{}}
-	runsPath := fmt.Sprintf("%s/commits/%s/check-runs?filter=latest&per_page=100", p, sha)
-	for i := 0; runsPath != "" && i < maxPages; i++ {
-		var page checkRunPage
-		next, err := c.do(ctx, http.MethodGet, runsPath, nil, &page)
-		if err != nil {
-			return Checks{}, fmt.Errorf("check runs of %s@%s: %w", repo, sha, err)
-		}
-		for _, r := range page.CheckRuns {
-			out.Checks = append(out.Checks, Check{
-				Name: r.Name, Status: r.Status, Conclusion: r.Conclusion,
-				URL: r.HTMLURL, CheckRunID: r.ID, State: runState(r.Status, r.Conclusion),
-			})
-		}
-		runsPath = next
+	out := Checks{SHA: sha}
+	out.Checks, err = c.checkRuns(ctx, repo, sha)
+	if LacksPermission(err) {
+		out.ActionsOnly = true
+		out.Checks, err = c.actionsChecks(ctx, repo, sha)
+	}
+	if err != nil {
+		return Checks{}, err
 	}
 	var combined struct {
 		Statuses []commitStatus `json:"statuses"`
@@ -100,6 +101,71 @@ func (c *Client) CombinedChecks(ctx context.Context, repo, sha string) (Checks, 
 	}
 	out.State = overall(out.Checks)
 	return out, nil
+}
+
+// checkRuns lists the latest check runs of sha.
+func (c *Client) checkRuns(ctx context.Context, repo, sha string) ([]Check, error) {
+	p, err := repoPath(repo)
+	if err != nil {
+		return nil, err
+	}
+	out := []Check{}
+	path := fmt.Sprintf("%s/commits/%s/check-runs?filter=latest&per_page=100", p, sha)
+	for i := 0; path != "" && i < maxPages; i++ {
+		var page checkRunPage
+		next, err := c.do(ctx, http.MethodGet, path, nil, &page)
+		if err != nil {
+			return nil, fmt.Errorf("check runs of %s@%s: %w", repo, sha, err)
+		}
+		for _, r := range page.CheckRuns {
+			out = append(out, newCheck(r.ID, r.Name, r.Status, r.Conclusion, r.HTMLURL))
+		}
+		path = next
+	}
+	return out, nil
+}
+
+// actionsChecks reads the check runs GitHub Actions made on sha from its
+// workflow runs; a job's id is its check run id. A workflow run is a check
+// itself while its jobs do not tell its state: it has none (it is queued,
+// waits for an approval, or could not start), or it goes on after the jobs
+// so far (one that needs others may not be listed yet).
+func (c *Client) actionsChecks(ctx context.Context, repo, sha string) ([]Check, error) {
+	runs, err := c.commitRuns(ctx, repo, sha)
+	if err != nil {
+		return nil, err
+	}
+	out := []Check{}
+	for _, r := range runs {
+		jobs, err := c.RunJobs(ctx, repo, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		pending := false
+		for _, j := range jobs {
+			ch := newCheck(j.ID, j.Name, j.Status, j.Conclusion, j.HTMLURL)
+			pending = pending || ch.State == CheckPending
+			out = append(out, ch)
+		}
+		if len(jobs) == 0 || (r.Status != "completed" && !pending) {
+			out = append(out, runCheck(r))
+		}
+	}
+	return out, nil
+}
+
+// runCheck is a workflow run as a check. One that needs an approval waits
+// for a person, so it is pending, not failed.
+func runCheck(r WorkflowRun) Check {
+	if r.Conclusion == "action_required" {
+		return newCheck(0, r.Name, "waiting", "", r.HTMLURL)
+	}
+	return newCheck(0, r.Name, r.Status, r.Conclusion, r.HTMLURL)
+}
+
+// newCheck is a check run, a job or (with id 0) a workflow run as a Check.
+func newCheck(id int64, name, status, conclusion, url string) Check {
+	return Check{Name: name, Status: status, Conclusion: conclusion, URL: url, CheckRunID: id, State: runState(status, conclusion)}
 }
 
 func runState(status, conclusion string) CheckState {

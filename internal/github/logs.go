@@ -29,7 +29,8 @@ var errorLine = regexp.MustCompile(`##\[error\]|(?i)\b(error|fail(ed|ure)?|panic
 //
 // For GitHub Actions the check run id is the job id, so the job log is
 // fetched. Checks from other CI systems have no log here; their check run
-// output (title, summary, text) is returned instead.
+// output (title, summary, text) is returned instead. A token that may not read
+// check runs gets the job log's error: that is the permission it can be given.
 func (c *Client) FailedLogs(ctx context.Context, repo string, checkRunID int64) (string, error) {
 	p, err := repoPath(repo)
 	if err != nil {
@@ -44,7 +45,9 @@ func (c *Client) FailedLogs(ctx context.Context, repo string, checkRunID int64) 
 		return "", fmt.Errorf("logs of check run %d in %s: %w", checkRunID, repo, err)
 	}
 	var run checkRun
-	if _, err := c.do(ctx, http.MethodGet, fmt.Sprintf("%s/check-runs/%d", p, checkRunID), nil, &run); err != nil {
+	if _, err := c.do(ctx, http.MethodGet, fmt.Sprintf("%s/check-runs/%d", p, checkRunID), nil, &run); LacksPermission(err) {
+		return "", fmt.Errorf("logs of check run %d in %s: %w", checkRunID, repo, apiErr)
+	} else if err != nil {
 		return "", fmt.Errorf("check run %d in %s: %w", checkRunID, repo, err)
 	}
 	parts := []string{}

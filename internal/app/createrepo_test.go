@@ -176,8 +176,8 @@ func TestLacksPermission(t *testing.T) {
 		{&github.APIError{StatusCode: http.StatusUnprocessableEntity, Message: "Repository creation failed.", AcceptedPermissions: accepted}, false},
 		{errors.New("connection reset"), false},
 	} {
-		if got := lacksPermission(c.err); got != c.want {
-			t.Errorf("lacksPermission(%v) = %v, want %v", c.err, got, c.want)
+		if got := github.LacksPermission(c.err); got != c.want {
+			t.Errorf("github.LacksPermission(%v) = %v, want %v", c.err, got, c.want)
 		}
 	}
 }

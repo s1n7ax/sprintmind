@@ -617,6 +617,8 @@ export interface PullRequest {
   headSha: string;
   ci: CIState;
   checks: Check[] | null;
+  /** The GitHub token cannot see checks of services other than GitHub Actions. */
+  actionsOnly?: boolean;
 }
 
 /** GET /api/projects/{id}/github. */
