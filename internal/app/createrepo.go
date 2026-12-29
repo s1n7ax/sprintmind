@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/s1n7ax/sprintmind/internal/domain"
@@ -35,22 +34,6 @@ func (t *Tokens) ownerTokens(ctx context.Context, owner string) ([]domain.GitHub
 		}
 	}
 	return append(working, broken...), nil
-}
-
-// lacksPermission reports whether GitHub refused the request because the
-// token lacks a permission: a 403 that says the resource is not accessible
-// to the token, or that lists the permissions the endpoint takes. A 403 for
-// a rate limit is not one, whatever headers it carries.
-func lacksPermission(err error) bool {
-	var ae *github.APIError
-	if !errors.As(err, &ae) || ae.StatusCode != http.StatusForbidden {
-		return false
-	}
-	msg := strings.ToLower(ae.Message)
-	if strings.Contains(msg, "rate limit") {
-		return false
-	}
-	return ae.AcceptedPermissions != "" || strings.Contains(msg, "not accessible by")
 }
 
 // reason is GitHub's own words for a refusal.
@@ -108,7 +91,7 @@ func (t *Tokens) CreateRepo(ctx context.Context, owner, name, description string
 			t.markBroken(ctx, tok.ID, err)
 			last = err
 			continue
-		case lacksPermission(err):
+		case github.LacksPermission(err):
 			lacking = append(lacking, "“"+tok.Label+"”")
 			last = err
 			continue

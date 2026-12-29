@@ -724,7 +724,9 @@ func (o *Orchestrator) ToolCILogs(ctx context.Context, runID int64, check string
 		if check != "" && c.Name != check {
 			continue
 		}
-		if c.Conclusion != "failure" && c.Conclusion != "timed_out" && c.Conclusion != "cancelled" {
+		switch c.Conclusion {
+		case "failure", "timed_out", "cancelled", "startup_failure":
+		default:
 			continue
 		}
 		logs, err := o.gh.FailedLogs(ctx, ar.project.Repo, c)

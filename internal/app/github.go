@@ -138,6 +138,7 @@ func (g *GitHub) state(ctx context.Context, repo string, p github.Pull) (orchest
 	if err != nil {
 		return ps, err
 	}
+	ps.ActionsOnly = cs.ActionsOnly
 	if len(cs.Checks) > 0 {
 		ps.CI = string(cs.State)
 	}
@@ -157,27 +158,33 @@ func (g *GitHub) Pull(ctx context.Context, repo string, number int) (orchestrato
 	return g.state(ctx, repo, p)
 }
 
-// ListPulls implements orchestrator.GitHub: open PRs with their CI state.
+// ListPulls implements orchestrator.GitHub: open PRs with their CI state. When
+// the token lacks a permission to read CI, it returns that error along with
+// the PRs, whose CI is then unknown.
 func (g *GitHub) ListPulls(ctx context.Context, repo string) ([]orchestrator.PullState, error) {
 	ps, err := g.C.ListPulls(ctx, repo, time.Now().Add(-7*24*time.Hour))
 	if err != nil {
 		return nil, err
 	}
+	var denied error
 	out := make([]orchestrator.PullState, 0, len(ps))
 	for _, p := range ps {
 		st, err := g.state(ctx, repo, p)
 		if err != nil {
 			st.CI = "unknown"
+			if github.LacksPermission(err) {
+				denied = err
+			}
 		}
 		out = append(out, st)
 	}
-	return out, nil
+	return out, denied
 }
 
 // FailedLogs implements orchestrator.GitHub.
 func (g *GitHub) FailedLogs(ctx context.Context, repo string, c orchestrator.Check) (string, error) {
 	if c.ID == 0 {
-		return "this check is a commit status without logs; see " + c.URL, nil
+		return "this check has no log; see " + c.URL, nil
 	}
 	return g.C.FailedLogs(ctx, repo, c.ID)
 }

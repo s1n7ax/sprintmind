@@ -2,6 +2,8 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"github.com/s1n7ax/sprintmind/internal/domain"
 )
@@ -37,6 +39,9 @@ func (o *Orchestrator) pollCI(ctx context.Context) error {
 		pr, err := o.gh.Pull(ctx, p.Repo, t.PR)
 		if err != nil {
 			o.log.Warn("poll PR", "ticket", t.ID, "pr", t.PR, "err", err)
+			if err := o.noteUnreadCI(ctx, t.ID, err); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := o.applyPull(ctx, t, pr); err != nil {
@@ -44,6 +49,31 @@ func (o *Orchestrator) pollCI(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// unreadCINote starts the note of a ticket whose CI no GitHub token may read.
+const unreadCINote = "cannot read CI: "
+
+// noteUnreadCI says on a ticket waiting for CI that a GitHub token lacks a
+// permission, when that is why its poll failed. The ticket goes on waiting,
+// so it recovers once the permission is granted.
+func (o *Orchestrator) noteUnreadCI(ctx context.Context, id int64, cause error) error {
+	var missing *MissingPermissionError
+	if !errors.As(cause, &missing) {
+		return nil
+	}
+	_, err := o.update(ctx, id, func(t *domain.Ticket) error {
+		note := unreadCINote + missing.Error()
+		if t.Status != domain.StatusWaiting || t.Stage != domain.StageCI || t.StatusNote == note {
+			return errUnchanged
+		}
+		t.StatusNote = note
+		return nil
+	})
+	if errors.Is(err, errUnchanged) {
+		return nil
+	}
+	return err
 }
 
 // applyPull applies a polled PR to the ticket's current row. The poll took a
@@ -140,7 +170,15 @@ func (o *Orchestrator) onPull(ctx context.Context, t *domain.Ticket, pr PullStat
 		t.StatusNote = "CI is green"
 		return true
 	}
-	return false // pending
+	// Pending. A note that CI cannot be read is over.
+	if !strings.HasPrefix(t.StatusNote, unreadCINote) {
+		return false
+	}
+	t.StatusNote = "waiting for CI"
+	if t.VerifiedSHA != "" {
+		t.StatusNote = "verified; waiting for the final CI run"
+	}
+	return true
 }
 
 // fixWatched reports whether the CI poller watches t's PR for a push while

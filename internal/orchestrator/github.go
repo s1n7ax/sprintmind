@@ -26,7 +26,22 @@ type PullState struct {
 	HeadSHA        string  `json:"headSha"`
 	CI             string  `json:"ci"` // pending | success | failure | none
 	Checks         []Check `json:"checks"`
+	// ActionsOnly is true when the GitHub token cannot see the checks of
+	// services other than GitHub Actions.
+	ActionsOnly bool `json:"actionsOnly,omitempty"`
 }
+
+// MissingPermissionError is returned for a call GitHub refused because every
+// token that may reach the repository lacks a permission. Message tells the
+// user which token needs which permission.
+type MissingPermissionError struct {
+	Message string
+	Err     error // GitHub's last refusal
+}
+
+func (e *MissingPermissionError) Error() string { return e.Message }
+
+func (e *MissingPermissionError) Unwrap() error { return e.Err }
 
 // Workflow is one GitHub Actions workflow of a repository.
 type Workflow struct {

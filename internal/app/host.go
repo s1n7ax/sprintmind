@@ -107,7 +107,7 @@ func (h *Host) CIStatus(ctx context.Context, run mcpserver.Run, number int) (git
 	if err != nil {
 		return github.Checks{}, err
 	}
-	cs := github.Checks{SHA: p.HeadSHA, State: github.CheckState(p.CI), Checks: []github.Check{}}
+	cs := github.Checks{SHA: p.HeadSHA, State: github.CheckState(p.CI), Checks: []github.Check{}, ActionsOnly: p.ActionsOnly}
 	for _, c := range p.Checks {
 		cs.Checks = append(cs.Checks, github.Check{Name: c.Name, Status: c.Status, Conclusion: c.Conclusion, URL: c.URL, CheckRunID: c.ID})
 	}

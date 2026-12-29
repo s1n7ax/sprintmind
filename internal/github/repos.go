@@ -104,6 +104,8 @@ func (c *Client) Login(ctx context.Context) (string, error) {
 type TokenInfo struct {
 	// Repos are the repositories ("owner/name") the token reaches.
 	Repos []string
+	// Private are the ones of Repos that are not public.
+	Private []string
 	// ExpiresAt is the token's expiry; nil when it never expires.
 	ExpiresAt *time.Time
 }
@@ -123,8 +125,12 @@ func parseExpiry(v string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// TokenInfo lists the repositories the client's token reaches (for a
-// fine-grained token, exactly the ones it was granted) and its expiry.
+// FineGrained reports whether token is a fine-grained personal access token.
+func FineGrained(token string) bool { return strings.HasPrefix(token, "github_pat_") }
+
+// TokenInfo lists the repositories the client's token reaches and its expiry.
+// For a fine-grained token, GitHub lists the private repositories it was
+// granted, but also public ones of other owners its user takes part in.
 func (c *Client) TokenInfo(ctx context.Context) (TokenInfo, error) {
 	var info TokenInfo
 	path := "/user/repos?per_page=100&sort=full_name"
@@ -152,6 +158,9 @@ func (c *Client) TokenInfo(ctx context.Context) (TokenInfo, error) {
 		}
 		for _, r := range page {
 			info.Repos = append(info.Repos, r.FullName)
+			if r.Private {
+				info.Private = append(info.Private, r.FullName)
+			}
 		}
 		path = nextLink(resp.Header.Get("Link"))
 	}
