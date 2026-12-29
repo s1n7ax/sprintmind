@@ -350,6 +350,9 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask userMe
 	if ar.chatgpt != nil {
 		o.event(ctx, ar, domain.EventSystem, "on the ChatGPT plan with the account "+account.Label)
 	}
+	if account.Kind == domain.AccountCursor {
+		o.event(ctx, ar, domain.EventSystem, "on Cursor with the account "+account.Label)
+	}
 	if lane {
 		o.event(ctx, ar, domain.EventSystem, "started in the question lane: every run slot is busy")
 	}
@@ -446,9 +449,18 @@ type credentials struct {
 // ready (with no error) means the ticket now waits: every account of the
 // kind it needs is at its limit, or the spend cap asks the user first. A run
 // gets only its own platform's credential: a Pi run on the ChatGPT plan gets
-// no OpenRouter key, and one on OpenRouter no ChatGPT token.
+// no OpenRouter key, one on OpenRouter no ChatGPT token, and only one on
+// Cursor a Cursor key.
 func (o *Orchestrator) agentCredentials(ctx context.Context, t domain.Ticket, kind domain.AgentKind) (c credentials, ready bool, err error) {
 	c.env = map[string]string{}
+	// Checked again at every start: Settings may have changed since the
+	// ticket was made.
+	if err := o.CheckPlatform(ctx, t.Agent, t.Model); err != nil {
+		if errors.Is(err, ErrInvalid) {
+			err = errors.New(reason(err)) // the ticket's note: nobody made a request
+		}
+		return c, false, err
+	}
 	switch {
 	case kind == domain.AgentClaude:
 		acc, ready, err := o.waitForAccount(ctx, t, domain.AccountClaude)
@@ -484,6 +496,17 @@ func (o *Orchestrator) agentCredentials(ctx context.Context, t domain.Ticket, ki
 			return c, true, nil
 		}
 		return c, false, errors.New("no ChatGPT account could sign in")
+	case domain.PlatformOf(kind, t.Model) == domain.PlatformCursor:
+		acc, ready, err := o.waitForAccount(ctx, t, domain.AccountCursor)
+		if err != nil || !ready {
+			return c, false, err
+		}
+		c.account = acc
+		key, err := o.st.AccountToken(ctx, acc.ID)
+		if err != nil {
+			return c, false, err
+		}
+		cursorEnv(c.env, key)
 	case kind == domain.AgentPi:
 		key, err := config.ReadSecret(o.cfg.OpenRouterKeyFile)
 		if err != nil {
@@ -863,8 +886,9 @@ func (o *Orchestrator) watch(ctx context.Context, ar *activeRun) {
 			o.event(ctx, ar, domain.EventSystem, "usage limit reached; resets "+till.Local().Format(time.RFC1123))
 			_ = ar.sess.Stop()
 		}
-		// The ChatGPT plan bills nothing, whatever cost pi reports.
-		if ev.Cost > 0 && !ev.Done && ar.chatgpt == nil {
+		// The ChatGPT plan bills nothing, and Cursor bills the user's Cursor
+		// account, whatever cost pi reports.
+		if ev.Cost > 0 && !ev.Done && ar.chatgpt == nil && runAccountKind(ar.run) != domain.AccountCursor {
 			o.addCost(ctx, ar, ev.Cost)
 		}
 		if ev.Done {

@@ -19,6 +19,9 @@ import (
 type Runner struct {
 	// Bin is the pi executable; "pi" when empty.
 	Bin string
+	// CursorExtension is the folder of the pi-cursor-sdk extension, which
+	// gives pi its cursor provider; only runs on Cursor load it.
+	CursorExtension string
 	// InterruptAfter and KillAfter override the Stop escalation (tests).
 	InterruptAfter, KillAfter time.Duration
 }
@@ -30,14 +33,19 @@ var _ agent.Runner = Runner{}
 var providers = map[domain.Platform]string{
 	domain.PlatformChatGPT:    "openai",
 	domain.PlatformOpenRouter: "openrouter",
+	domain.PlatformCursor:     "cursor",
 }
 
 // Args returns pi's arguments for spec (without the executable). The model
 // value names its platform (domain.PiModel): "chatgpt/<id>" runs <id> on
-// the openai provider, anything else is an OpenRouter id.
+// the openai provider, "cursor/<id>" on the cursor one, anything else is an
+// OpenRouter id.
 func (r Runner) Args(spec agent.Spec) []string {
 	platform, model := domain.PiModel(spec.Model)
 	args := []string{"--mode", "rpc", "--provider", providers[platform]}
+	if platform == domain.PlatformCursor {
+		args = append(args, "--extension", r.CursorExtension)
+	}
 	if model != "" {
 		args = append(args, "--model", model)
 	}
@@ -65,7 +73,11 @@ func (r Runner) Start(ctx context.Context, spec agent.Spec) (agent.Session, erro
 	if bin == "" {
 		bin = "pi"
 	}
-	s := &session{em: proc.NewEmitter()}
+	platform, _ := domain.PiModel(spec.Model)
+	if platform == domain.PlatformCursor && r.CursorExtension == "" {
+		return nil, errors.New("pi: this server has no Cursor extension (piCursorExtension)")
+	}
+	s := &session{em: proc.NewEmitter(), parser: parser{platform: platform}}
 	lim := proc.NewLimiter(20, 2)
 	p, err := proc.Start(proc.Options{
 		Argv:           append([]string{bin}, r.Args(spec)...),
@@ -131,6 +143,9 @@ func (s *session) onLine(line []byte) {
 			s.interrupting, s.idle = false, true
 			s.em.Log(domain.EventSystem, "turn interrupted; waiting for a message", nil)
 			return
+		}
+		if lim := s.parser.limit; lim != nil {
+			s.em.Emit(agent.Event{Limit: lim})
 		}
 		s.end(agent.Event{Summary: s.parser.lastText, Err: s.parser.runErr()})
 	case failed:

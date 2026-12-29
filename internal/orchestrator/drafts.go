@@ -54,6 +54,9 @@ func (o *Orchestrator) ToolProposeTicket(ctx context.Context, runID int64, in Pr
 	default:
 		return nil, invalid("agent %q is not claude or pi; leave it empty for the project's default", d.Agent)
 	}
+	if err := o.CheckPlatform(ctx, d.Agent, d.Model); err != nil {
+		return nil, err
+	}
 	// Serialised with creating drafts, so the loop check sees every draft.
 	o.draftMu.Lock()
 	defer o.draftMu.Unlock()
@@ -426,7 +429,7 @@ func (o *Orchestrator) CreateFromDraft(ctx context.Context, convID, draftID int6
 	t, cerr := o.CreateTicket(ctx, conv.ProjectID, in)
 	d.TicketID, d.Error = t.ID, ""
 	if cerr != nil && t.ID == 0 {
-		d.Error = "could not create the ticket: " + strings.TrimPrefix(cerr.Error(), ErrInvalid.Error()+": ")
+		d.Error = "could not create the ticket: " + reason(cerr)
 	}
 	if err := o.st.SetDraftResult(ctx, d.ID, d.TicketID, d.Error); err != nil {
 		return d, err

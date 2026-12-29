@@ -57,8 +57,8 @@ type record struct {
 	Error   string          `json:"error"`
 	Data    json.RawMessage `json:"data"`
 
-	// message_end
-	Message *piMessage `json:"message"`
+	// message_end: a piMessage; extension_ui_request: text
+	Message json.RawMessage `json:"message"`
 
 	// tool_execution_*
 	ToolCallID string          `json:"toolCallId"`
@@ -110,18 +110,27 @@ type parser struct {
 	lastText string // last assistant text, the run's summary
 	lastErr  string // error of the last assistant message, if it failed
 	reply    []any  // records to write back (dialog cancellations)
+	platform domain.Platform
+	// limit is the usage limit the last model call failed with on Cursor.
+	// pi may try such a call again by itself, so it counts only when the
+	// run settles on it.
+	limit *agent.Limit
 }
 
 func (p *parser) handle(line []byte) ([]agent.Event, outcome, error) {
 	var r record
 	if err := json.Unmarshal(line, &r); err != nil {
-		return []agent.Event{logEv(domain.EventError, "unparsed output: "+proc.Truncate(string(line), proc.MaxToolOutput), nil)}, keepGoing, nil
+		return unparsed(line), keepGoing, nil
 	}
 	switch r.Type {
 	case "response":
 		return p.response(&r)
 	case "message_end":
-		return p.messageEnd(r.Message), keepGoing, nil
+		var m piMessage
+		if err := json.Unmarshal(r.Message, &m); err != nil {
+			return unparsed(line), keepGoing, nil
+		}
+		return p.messageEnd(&m), keepGoing, nil
 	case "tool_execution_start":
 		data := map[string]any{"id": r.ToolCallID, "name": r.ToolName, "input": r.Args}
 		return []agent.Event{logEv(domain.EventToolCall, proc.ToolCallText(r.ToolName, r.Args), data)}, keepGoing, nil
@@ -150,6 +159,10 @@ func (p *parser) handle(line []byte) ([]agent.Event, outcome, error) {
 		}
 	}
 	return nil, keepGoing, nil
+}
+
+func unparsed(line []byte) []agent.Event {
+	return []agent.Event{logEv(domain.EventError, "unparsed output: "+proc.Truncate(string(line), proc.MaxToolOutput), nil)}
 }
 
 func (p *parser) response(r *record) ([]agent.Event, outcome, error) {
@@ -189,7 +202,7 @@ func (p *parser) response(r *record) ([]agent.Event, outcome, error) {
 }
 
 func (p *parser) messageEnd(m *piMessage) []agent.Event {
-	if m == nil || m.Role != "assistant" {
+	if m.Role != "assistant" {
 		return nil
 	}
 	var evs []agent.Event
@@ -219,11 +232,13 @@ func (p *parser) messageEnd(m *piMessage) []agent.Event {
 			p.lastErr = "model call failed"
 		}
 		evs = append(evs, logEv(domain.EventError, p.lastErr, nil))
-		if lim := usageLimit(p.lastErr); lim != nil {
+		if p.platform == domain.PlatformCursor {
+			p.limit = cursorLimit(p.lastErr)
+		} else if lim := usageLimit(p.lastErr); lim != nil {
 			evs = append(evs, agent.Event{Limit: lim})
 		}
 	default:
-		p.lastErr = ""
+		p.lastErr, p.limit = "", nil
 	}
 	if m.Usage != nil && m.Usage.Cost.Total != 0 {
 		evs = append(evs, agent.Event{Cost: m.Usage.Cost.Total})
@@ -270,6 +285,21 @@ func usageLimit(msg string) *agent.Limit {
 		}
 	}
 	return lim
+}
+
+// cursorLimitError matches a model call that Cursor refused for its limits, as
+// pi-cursor-sdk 0.5.72 words it: the SDK's error class, the code Cursor sent,
+// or Cursor's own sentence about a usage or spending limit.
+var cursorLimitError = regexp.MustCompile(`(?i)RateLimitError|resource_exhausted|rate_limit(ed|_exceeded)|usage[ _]limit|spend(ing)? limit|usage_pricing_required`)
+
+// cursorLimit returns the limit a failed model call on Cursor reports, or
+// nil. The error carries no reset time, so the app tries the account again
+// after an hour.
+func cursorLimit(msg string) *agent.Limit {
+	if !cursorLimitError.MatchString(msg) {
+		return nil
+	}
+	return &agent.Limit{Type: "cursor"}
 }
 
 // runErr is the run's error once it settled.

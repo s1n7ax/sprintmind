@@ -25,6 +25,7 @@
   import { waitNote } from '../lib/queue';
   import { clock, errorText, relative, ticketRef, toLocalInput, usd } from '../lib/format';
   import { blindWarning, confirmStart, filesOf, pastedFiles, prepareImage, refusal, seesImages } from '../lib/images';
+  import { piPlatform } from '../lib/models';
   import { proofAllowsMerge, proofOffersMerge } from '../lib/merge';
   import { canReverify } from '../lib/reverify';
   import { summaryParts } from '../lib/summary';
@@ -364,7 +365,7 @@
           <Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : `ID ${t.id}`}
         </button>
         {#if t.issue}<a class="badge" href="https://github.com/{project.repo}/issues/{t.issue}" target="_blank" rel="noopener noreferrer">issue #{t.issue}</a>{/if}
-        {#if t.agent === 'pi'}<span class="badge">{usd(t.spendUsd)}{t.spendCapUsd > 0 ? ` of ${usd(t.spendCapUsd)}` : ' spent'}</span>{/if}
+        {#if t.agent === 'pi' && (piPlatform(t.model) !== 'cursor' || t.spendUsd > 0)}<span class="badge">{usd(t.spendUsd)}{t.spendCapUsd > 0 ? ` of ${usd(t.spendCapUsd)}` : ' spent'}</span>{/if}
       </div>
       {#if planned}
         <p class="note">{planned}</p>

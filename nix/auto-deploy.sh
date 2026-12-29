@@ -13,7 +13,8 @@
 # Overridable commands (for tests):
 #   RA_NIX, RA_NIX_ENV, RA_NIX_STORE, RA_NIXOS_REBUILD, RA_NIXOS_VERSION, RA_HEALTHCHECK
 #   RA_SYSTEM_PROFILE  (default /nix/var/nix/profiles/system)
-#   RA_STATE_DIR       remembers a revision that failed (default /var/lib/sprintmind-deploy)
+#   RA_STATE_DIR       remembers a revision that failed, and the last failure the
+#                      user was told about (default /var/lib/sprintmind-deploy)
 #   RA_TOKEN_FILE      the app's login token, sent as a bearer (default /var/lib/sprintmind/login-token)
 
 : "${RA_FLAKE:?RA_FLAKE must be set}"
@@ -33,6 +34,7 @@
 : "${RA_STATE_DIR:=/var/lib/sprintmind-deploy}"
 : "${RA_TOKEN_FILE:=/var/lib/sprintmind/login-token}"
 failed_file="$RA_STATE_DIR/failed-rev"
+notified_file="$RA_STATE_DIR/notified-rev"
 
 log() { echo "auto-deploy: $*" >&2; }
 
@@ -60,13 +62,36 @@ wait_healthy() {
   return 1
 }
 
-drain() {
+# post <path> <json>: call the app's API.
+post() {
   local token
   token=$(tr -d '[:space:]' <"$RA_TOKEN_FILE") || return 1
   curl -fsS --max-time 10 -X POST -H 'Content-Type: application/json' \
     -H 'X-Requested-With: sprintmind' -H "Authorization: Bearer $token" \
-    -d "{\"drain\":$1}" "$RA_URL/api/drain" >/dev/null
+    -d "$2" "$RA_URL$1" >/dev/null
 }
+
+drain() {
+  post /api/drain "{\"drain\":$1}"
+}
+
+# notify_failed <rev> <what happened>: let the app push a notification that it
+# could not be updated, once per revision. A failure is only a warning; the
+# next check that finds the same problem tries again.
+notify_failed() {
+  if [[ -f "$notified_file" && "$(cat "$notified_file")" == "$1" ]]; then
+    return 0
+  fi
+  if post /api/update-failed "$(jq -nc --arg m "Version ${1:0:7} $2" '{message: $m}')"; then
+    log "told the app that $1 failed"
+    mkdir -p "$RA_STATE_DIR"
+    echo "$1" >"$notified_file"
+  else
+    log "WARNING: could not tell the app that $1 failed"
+  fi
+}
+
+unhealthy_text="did not pass its health check. The version before it is running, and this one is not tried again."
 
 undrain() {
   if drain false; then
@@ -139,6 +164,7 @@ if [[ "$latest_rev" == "$current_rev" ]]; then
 fi
 if [[ -f "$failed_file" && "$(cat "$failed_file")" == "$latest_rev" ]]; then
   log "skipping $latest_rev: it failed its health check before (delete $failed_file to retry)"
+  notify_failed "$latest_rev" "$unhealthy_text"
   prune
   exit 0
 fi
@@ -186,6 +212,7 @@ if [[ "$new_profile" == "$old_profile" ]]; then
   # Build or evaluation failed: nothing was activated, nothing to roll back.
   log "ERROR: nixos-rebuild failed with $switch_rc before activation; system unchanged"
   undrain
+  notify_failed "$latest_rev" "could not be built, so nothing changed. The next check tries again."
   # A build that failed for lack of space gets it for the next attempt.
   prune
   exit 1
@@ -224,6 +251,7 @@ else
   log "ERROR: app unhealthy after rollback"
 fi
 undrain
+notify_failed "$latest_rev" "$unhealthy_text"
 # The failed version never takes one of the places of the versions kept;
 # the versions before it stay as they are.
 if [[ "$rolled_back" == true && "$(readlink "$RA_SYSTEM_PROFILE" || true)" != "$new_profile" &&

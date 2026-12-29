@@ -53,7 +53,7 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 	case limit != nil:
 		o.finishRunRecord(ctx, ar, domain.RunLimited, "usage limit")
 	case signInLost:
-		o.finishRunRecord(ctx, ar, domain.RunLimited, signInStopped)
+		o.finishRunRecord(ctx, ar, domain.RunLimited, signInStopped(ar.run))
 	case capped != "":
 		o.finishRunRecord(ctx, ar, domain.RunCapped, capped)
 		askCap = planned == nil // else the next run asks, once the wait is over
@@ -293,8 +293,14 @@ func (o *Orchestrator) rewoundDuring(ctx context.Context, ar *activeRun) bool {
 	return err == nil && !t.WontDo() && t.Status == domain.StatusNeedsInput
 }
 
-// signInStopped is the error of a run whose ChatGPT sign-in stopped working.
-const signInStopped = "the ChatGPT sign-in stopped working"
+// signInStopped is the error of a run whose account's sign-in or key stopped
+// working.
+func signInStopped(run domain.Run) string {
+	if runAccountKind(run) == domain.AccountCursor {
+		return "the Cursor key stopped working"
+	}
+	return "the ChatGPT sign-in stopped working"
+}
 
 // afterLimit re-queues a ticket whose run's account cannot go on (why: a
 // usage limit, a sign-in that stopped working) on another account of the

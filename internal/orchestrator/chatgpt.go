@@ -206,11 +206,15 @@ func (o *Orchestrator) dropStaleChatGPT(ctx context.Context, run domain.Run) {
 	}
 }
 
-// signInLost reports whether a ChatGPT-plan run failed because its account's
-// sign-in stopped working: OpenAI refused the access token (401) and a
-// refresh is refused too, which marks the account as needing a new sign-in.
-// Such a run continues its stage on another account, like a usage limit.
+// signInLost reports whether a run failed because its account stopped working:
+// a Cursor key that Cursor rejects, or a ChatGPT sign-in whose access token
+// OpenAI refused (401) with a refresh refused too. Either marks the account
+// as needing the user. Such a run continues its stage on another account,
+// like a usage limit.
 func (o *Orchestrator) signInLost(ctx context.Context, ar *activeRun, runErr error) bool {
+	if runAccountKind(ar.run) == domain.AccountCursor {
+		return o.cursorKeyLost(ctx, ar, runErr)
+	}
 	if ar.chatgpt == nil || o.chatgpt == nil || runErr == nil || !strings.Contains(runErr.Error(), "(401)") {
 		return false
 	}

@@ -8,26 +8,26 @@ import (
 	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
-const accountCols = `id, kind, label, priority, exhausted_till, warning, utilization, needs_signin, created_at`
+const accountCols = `id, kind, label, priority, exhausted_till, warning, utilization, needs_signin, repos, created_at`
 
 func scanAccount(r interface{ Scan(...any) error }) (domain.Account, error) {
 	var a domain.Account
 	var till sql.NullTime
-	err := r.Scan(&a.ID, &a.Kind, &a.Label, &a.Priority, &till, &a.Warning, &a.Utilization, &a.NeedsSignIn, &a.CreatedAt)
+	err := r.Scan(&a.ID, &a.Kind, &a.Label, &a.Priority, &till, &a.Warning, &a.Utilization, &a.NeedsSignIn, &a.Repos, &a.CreatedAt)
 	a.ExhaustedTill = timePtr(till)
 	return a, err
 }
 
 // CreateAccount stores an account with its token: a Claude account's
-// subscription token, or a ChatGPT account's credential. An account with no
-// kind is a Claude account.
+// subscription token, a ChatGPT account's credential or a Cursor account's
+// API key. An account with no kind is a Claude account.
 func (s *Store) CreateAccount(ctx context.Context, a domain.Account, token string) (domain.Account, error) {
 	a.CreatedAt = now()
 	if a.Kind == "" {
 		a.Kind = domain.AccountClaude
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO accounts(kind, label, token, priority, created_at) VALUES(?,?,?,?,?)`,
-		a.Kind, a.Label, token, a.Priority, a.CreatedAt)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO accounts(kind, label, token, priority, repos, created_at) VALUES(?,?,?,?,?,?)`,
+		a.Kind, a.Label, token, a.Priority, a.Repos, a.CreatedAt)
 	if err != nil {
 		return a, fmt.Errorf("create account: %w", err)
 	}
@@ -81,7 +81,8 @@ func (s *Store) AccountToken(ctx context.Context, id int64) (string, error) {
 }
 
 // SetAccountToken replaces an account's token and clears its need for a new
-// sign-in: a ChatGPT account's refreshed or newly signed-in credential.
+// sign-in: a ChatGPT account's refreshed or newly signed-in credential, or a
+// Cursor account's new key.
 func (s *Store) SetAccountToken(ctx context.Context, id int64, token string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE accounts SET token = ?, needs_signin = 0 WHERE id = ?`, token, id)
 	if err != nil {
@@ -102,12 +103,12 @@ func (s *Store) MarkAccountNeedsSignIn(ctx context.Context, id int64) error {
 	return nil
 }
 
-// UpdateAccount writes an account's label, priority and usage state; its
-// token and its need for a new sign-in change only through SetAccountToken
-// and MarkAccountNeedsSignIn.
+// UpdateAccount writes an account's label, priority, usage state and
+// repository count; its token and its need for a new sign-in change only
+// through SetAccountToken and MarkAccountNeedsSignIn.
 func (s *Store) UpdateAccount(ctx context.Context, a domain.Account) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE accounts SET label=?, priority=?, exhausted_till=?, warning=?, utilization=? WHERE id=?`,
-		a.Label, a.Priority, nullTime(a.ExhaustedTill), a.Warning, a.Utilization, a.ID)
+	_, err := s.db.ExecContext(ctx, `UPDATE accounts SET label=?, priority=?, exhausted_till=?, warning=?, utilization=?, repos=? WHERE id=?`,
+		a.Label, a.Priority, nullTime(a.ExhaustedTill), a.Warning, a.Utilization, a.Repos, a.ID)
 	if err != nil {
 		return fmt.Errorf("update account: %w", err)
 	}

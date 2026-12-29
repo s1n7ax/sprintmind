@@ -131,7 +131,7 @@ The one list, opened from the header's “N working” count, of every run worki
 _Avoid_: activity feed, run list, agents page, dashboard
 
 **Account**:
-A subscription login the app runs agents on and rotates between when one hits its usage limit: a Claude account (a Claude Pro/Max subscription) for Claude runs, or a ChatGPT account (a ChatGPT plan) for Pi runs on the ChatGPT plan.
+A login or key the app runs agents on and rotates between when one hits its usage limit: a Claude account (a Claude Pro/Max subscription) for Claude runs, a ChatGPT account (a ChatGPT plan) for Pi runs on the ChatGPT plan, or a Cursor account (a Cursor API key) for runs on Cursor.
 _Avoid_: profile, credential, login
 
 **Usage limit**:
@@ -155,11 +155,19 @@ The daily or per-ticket USD limit on OpenRouter cost for Pi runs.
 _Avoid_: budget
 
 **Platform**:
-Where a Pi run's model is served and paid for: the ChatGPT plan, on a ChatGPT account's included usage, or OpenRouter, billed per token. Every Pi model the user picks names its platform.
+Where a run's model is served and paid for: the ChatGPT plan, on a ChatGPT account's included usage; OpenRouter, billed per token; or Cursor, billed to the Cursor account. Every Pi model the user picks names its platform.
 _Avoid_: provider (Pi's word), backend, route
 
+**Cursor**:
+The AI coding service, renamed Grok Build in late 2026, that serves models from several makers on one API key. The app says Cursor, because the key and the user's company rules do.
+_Avoid_: Grok Build, Cursor CLI, Cursor editor
+
+**Allowed platforms**:
+The AI services one server may send code to, switched on and off in its Settings, at least one always on; every other one is neither offered nor used there.
+_Avoid_: provider allowlist, enabled providers
+
 **Model picker**:
-The one control, used everywhere a run's model is chosen (a new ticket, a ticket, a project's defaults, a schedule, a Manager conversation), that picks the agent, the platform, the model and the effort together: a "Runs on" switch between Claude, the ChatGPT plan and OpenRouter, then that platform's models, then the effort, so each platform is named once.
+The one control, used everywhere a run's model is chosen (a new ticket, a ticket, a project's defaults, a schedule, a Manager conversation), that picks the agent, the platform, the model and the effort together: a "Runs on" switch between Claude, the ChatGPT plan, Cursor and OpenRouter, then that platform's models, then the effort, so each platform is named once.
 _Avoid_: model chips, model selector, provider selector, agent pickers
 
 **Manager**:
@@ -253,7 +261,7 @@ One of 2–3 alternative designs built on its own branch for the user to pick fr
 _Avoid_: mockup, variant
 
 **Preview**:
-A dev server for a ticket or prototype, proxied to the user over the tailnet.
+A dev server for a ticket or prototype, proxied to the user the same way the app itself is reached: over the tailnet, or on the same computer for a local server.
 _Avoid_: demo, staging
 
 **Request changes**:
@@ -302,6 +310,14 @@ _Avoid_: org (when it may be the user), account (see Account)
 **Sprintmind**:
 This app: the board, the tools it gives to agents, and the service that runs both on the server. It is written `sprintmind` where only lowercase letters work, such as in commands.
 _Avoid_: remote-agent (the old name, kept only where stored data depends on it), Agents
+
+**Local server**:
+Sprintmind running in Docker on the user's own computer, reached on that computer itself and, only when phone access is on, from the local network.
+_Avoid_: Mac server, desktop app, local mode, work version, container (when meaning the whole server)
+
+**Phone access**:
+The switch, off at first, that lets other devices on the local network open a local server over HTTPS.
+_Avoid_: LAN mode, remote access
 
 **App version**:
 One build of the app and its server setup that a deploy installed on the server; the server can be rolled back only to an app version it still keeps.

@@ -7,34 +7,36 @@ const agents: AgentInfo[] = [
   {
     kind: 'pi',
     label: 'Pi',
-    models: ['openai/gpt-5.5', 'deepseek/deepseek-v4.1-flash', 'chatgpt/gpt-6.2-sol', 'chatgpt/gpt-5.5'],
+    models: ['openai/gpt-5.5', 'deepseek/deepseek-v4.1-flash', 'chatgpt/gpt-6.2-sol', 'chatgpt/gpt-5.5', 'cursor/auto-smart'],
     efforts: ['off', 'low', 'medium', 'high', 'xhigh'],
   },
 ];
 
 describe('Model picker groups', () => {
-  it('groups models under Claude, the ChatGPT plan and OpenRouter, in that order', () => {
+  it('groups models under Claude, the ChatGPT plan, Cursor and OpenRouter, in that order', () => {
     const groups = modelGroups(agents);
     expect(groups.map((g) => [g.key, g.agent, g.title])).toEqual([
       ['claude', 'claude', 'Claude'],
       ['chatgpt', 'pi', 'ChatGPT plan'],
+      ['cursor', 'pi', 'Cursor'],
       ['openrouter', 'pi', 'OpenRouter'],
     ]);
     expect(groups[1].models).toEqual([
       { id: 'chatgpt/gpt-6.2-sol', label: 'gpt-6.2-sol' },
       { id: 'chatgpt/gpt-5.5', label: 'gpt-5.5' },
     ]);
-    expect(groups[2].models.map((m) => m.id)).toEqual(['openai/gpt-5.5', 'deepseek/deepseek-v4.1-flash']);
+    expect(groups[2].models).toEqual([{ id: 'cursor/auto-smart', label: 'auto-smart' }]);
+    expect(groups[3].models.map((m) => m.id)).toEqual(['openai/gpt-5.5', 'deepseek/deepseek-v4.1-flash']);
   });
 
   it('names each platform once, never on its models', () => {
     for (const g of modelGroups(agents)) {
-      for (const m of g.models) expect(m.label).not.toMatch(/ChatGPT plan|OpenRouter/);
+      for (const m of g.models) expect(m.label).not.toMatch(/ChatGPT plan|Cursor|OpenRouter/);
     }
   });
 
   it('keeps that order when the server sends Pi first', () => {
-    expect(modelGroups([agents[1], agents[0]]).map((g) => g.key)).toEqual(['claude', 'chatgpt', 'openrouter']);
+    expect(modelGroups([agents[1], agents[0]]).map((g) => g.key)).toEqual(['claude', 'chatgpt', 'cursor', 'openrouter']);
   });
 
   it('leaves out a platform with no models', () => {
@@ -45,13 +47,14 @@ describe('Model picker groups', () => {
   it('finds the platform of a model, listed or not', () => {
     expect(groupKey('claude', 'opus')).toBe('claude');
     expect(groupKey('pi', 'chatgpt/gpt-retired')).toBe('chatgpt');
+    expect(groupKey('pi', 'cursor/retired')).toBe('cursor');
     expect(groupKey('pi', 'anthropic/claude-sonnet-latest')).toBe('openrouter');
     expect(groupKey('pi', '')).toBe('openrouter');
   });
 });
 
 describe('switching platform', () => {
-  const [claude, plan, router] = modelGroups(agents);
+  const [claude, plan, , router] = modelGroups(agents);
   const piEfforts = agents[1].efforts;
 
   it('keeps the same model when the other platform has it', () => {

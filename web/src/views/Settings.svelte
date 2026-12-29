@@ -4,22 +4,26 @@
   import DeleteProjectSheet from '../components/DeleteProjectSheet.svelte';
   import Icon from '../components/Icon.svelte';
   import McpServers from '../components/McpServers.svelte';
+  import ModelPicker from '../components/ModelPicker.svelte';
   import Skills from './Skills.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import { clock, errorText, relative, usd } from '../lib/format';
   import { href, router } from '../lib/router.svelte';
-  import { accountProblems, accountsOf, atLimit, expiresSoon, SETTINGS_TABS, settingsTab } from '../lib/settings';
+  import { accountProblems, accountsOf, atLimit, count, expiresSoon, SETTINGS_TABS, settingsTab } from '../lib/settings';
+  import { PLATFORM_LABEL, platformOf } from '../lib/models';
   import { enablePush, pushEnabled, pushSupported } from '../lib/push';
   import { applyTheme, getTheme, type Theme } from '../lib/theme';
   import {
     NOTIFY_LABEL,
     type Account,
+    type AccountKind,
     type CIWorkflow,
     type ChatGPTSignIn,
     type GitHubToken,
     type NotificationPrefs,
     type NotifyEvent,
+    type Platform,
     type Project,
     type SettingsPatch,
   } from '../lib/types';
@@ -30,8 +34,17 @@
 
   const s = $derived(app.state!);
   // Writable deriveds: follow the server state, overridable by local edits.
-  let accounts = $derived(accountsOf(s.accounts, 'claude'));
-  let chatgptAccounts = $derived(accountsOf(s.accounts, 'chatgpt'));
+  let accounts: Record<AccountKind, Account[]> = $derived({
+    claude: accountsOf(s.accounts, 'claude'),
+    chatgpt: accountsOf(s.accounts, 'chatgpt'),
+    cursor: accountsOf(s.accounts, 'cursor'),
+  });
+  // The AI services switched on; what the others need is not shown.
+  let platforms = $derived(s.settings.platforms);
+  let platformsBusy = $state(false);
+  const allows = (p: Platform) => platforms.includes(p);
+  // Projects whose new tickets would start on a service that is off.
+  const stranded = $derived(s.projects.filter((p) => !allows(platformOf(p.agent, p.model))));
   let label = $state('');
   let token = $state('');
   // A ChatGPT sign-in in progress: the link to open and the address to paste back.
@@ -40,7 +53,12 @@
   let signInAddress = $state('');
   let signInBusy = $state(false);
   // The account a sign-in in progress signs in again; none when it adds one.
-  const signInAgain = $derived(signIn?.accountId ? chatgptAccounts.find((a) => a.id === signIn?.accountId) : undefined);
+  const signInAgain = $derived(signIn?.accountId ? accounts.chatgpt.find((a) => a.id === signIn?.accountId) : undefined);
+  let cursorKey = $state('');
+  let cursorLabel = $state('');
+  let cursorBusy = $state(false);
+  // The Cursor account whose key is being replaced; none when one is added.
+  let cursorReplace = $state<Account | null>(null);
   let ghToken = $state('');
   let ghLabel = $state('');
   let ghBusy = $state(false);
@@ -57,6 +75,7 @@
   let theme = $state<Theme>(getTheme());
   // Per-project run time limits in minutes; 0 uses the server default.
   let timeouts = $derived(Object.fromEntries(s.projects.map((p) => [p.id, p.runTimeoutMinutes])) as Record<number, number>);
+  let defaultsBusy = $state(false);
   // CI watch of the project open in the Project tab: its switch, and its
   // workflows as GitHub lists them (null while loading).
   let ciOn = $derived(project?.ciWatch ?? false);
@@ -92,7 +111,7 @@
 
   async function addAccount(e: SubmitEvent) {
     e.preventDefault();
-    const last = accounts.at(-1);
+    const last = accounts.claude.at(-1);
     const a = await app.attempt(() => api.addAccount(label.trim(), token.trim(), last ? last.priority + 1 : 0), 'Account added');
     if (!a) return;
     label = '';
@@ -125,27 +144,22 @@
   }
 
   async function removeAccount(a: Account) {
-    if (!confirm(`Remove “${a.label}”? Its token is deleted from the server.`)) return;
+    if (!confirm(`Remove “${a.label}”? Its ${a.kind === 'cursor' ? 'key' : 'token'} is deleted from the server.`)) return;
     const ok = await app.attempt(() => api.deleteAccount(a.id), 'Account removed');
     if (ok) await app.load();
   }
 
   // Each kind has its own order; runs of one kind pick only among its accounts.
-  async function move(list: Account[], i: number, d: -1 | 1) {
-    const next = [...list];
+  async function move(kind: AccountKind, i: number, d: -1 | 1) {
+    const next = [...accounts[kind]];
     [next[i], next[i + d]] = [next[i + d], next[i]];
-    const chatgpt = list[i].kind === 'chatgpt';
-    if (chatgpt) chatgptAccounts = next;
-    else accounts = next;
+    accounts = { ...accounts, [kind]: next };
     // Priorities are dense 0..n-1 in list order; only changed ones are sent.
     const res = await app.attempt(() =>
       Promise.all(next.flatMap((a, p) => (a.priority === p ? [] : [api.patchAccount(a.id, { priority: p })]))),
     );
     await app.load();
-    if (!res) {
-      if (chatgpt) chatgptAccounts = accountsOf(s.accounts, 'chatgpt');
-      else accounts = accountsOf(s.accounts, 'claude');
-    }
+    if (!res) accounts = { ...accounts, [kind]: accountsOf(s.accounts, kind) };
   }
 
   // Adding a ChatGPT account, or signing one in again (a): the app makes the
@@ -180,8 +194,39 @@
     await app.load();
   }
 
+  // Saving checks the key with Cursor; a refusal says why and changes nothing.
+  async function saveCursorKey(e: SubmitEvent) {
+    e.preventDefault();
+    cursorBusy = true;
+    const old = cursorReplace;
+    const key = cursorKey.trim();
+    const res = await app.attempt(
+      () => (old ? api.replaceCursorKey(old.id, key) : api.addCursorKey(key, cursorLabel.trim())),
+      old ? `New key saved for ${old.label}` : 'Cursor key added',
+    );
+    cursorBusy = false;
+    if (!res) return;
+    replaceCursorKey(null);
+    await app.load();
+  }
+
+  function replaceCursorKey(a: Account | null) {
+    cursorReplace = a;
+    cursorKey = '';
+    cursorLabel = '';
+  }
+
+  function cursorState(a: Account) {
+    if (a.needsSignIn) return 'Cursor rejects this key. Runs skip it until you replace it.';
+    return limitState(a);
+  }
+
   function chatgptState(a: Account) {
     if (a.needsSignIn) return 'Needs a new sign-in. Runs skip it until you sign in again.';
+    return limitState(a);
+  }
+
+  function limitState(a: Account) {
     if (atLimit(a)) return `At its usage limit until ${clock(a.exhaustedTill)} (${relative(a.exhaustedTill)})`;
     return 'Ready';
   }
@@ -189,6 +234,17 @@
   async function clearLimit(a: Account) {
     const res = await app.attempt(() => api.patchAccount(a.id, { clearLimited: true }), `${a.label} marked available`);
     if (res) await app.load();
+  }
+
+  async function togglePlatform(p: Platform) {
+    const on = !allows(p);
+    platforms = on ? [...platforms, p] : platforms.filter((x) => x !== p);
+    platformsBusy = true;
+    const res = await app.attempt(() => api.updateSettings({ platforms }), `${PLATFORM_LABEL[p]} is ${on ? 'on' : 'off'}`);
+    // The models to choose from change with it.
+    if (res) await app.load();
+    else platforms = s.settings.platforms;
+    platformsBusy = false;
   }
 
   async function sendTest() {
@@ -238,6 +294,13 @@
     const minutes = Math.max(0, Math.round(timeouts[p.id] || 0));
     const res = await app.attempt(() => api.updateProject(p.id, { runTimeoutMinutes: minutes }), `Time limit saved for ${p.name}`);
     if (res) await app.load();
+  }
+
+  async function saveDefaults(p: Project, choice: Pick<Project, 'agent' | 'model' | 'effort'>) {
+    defaultsBusy = true;
+    const res = await app.attempt(() => api.updateProject(p.id, choice), `Defaults saved for ${p.name}`);
+    if (res) await app.load();
+    defaultsBusy = false;
   }
 
   async function loadWorkflows(id: number) {
@@ -305,7 +368,7 @@
   }
 
   // Problems that stop runs mark the Accounts tab, so they show from any tab.
-  const problems = $derived(accountProblems(s.githubTokens ?? [], s.accounts));
+  const problems = $derived(accountProblems(s.githubTokens ?? [], s.accounts.filter((a) => allows(a.kind))));
   const accountsMark = $derived({ count: problems.blocking + problems.warnings, bad: problems.blocking > 0 });
   const current = $derived(settingsTab(tab));
   // Plain #/settings, or a tab that does not exist, becomes the Accounts link (replaced, so Back skips it).
@@ -313,6 +376,14 @@
     if (tab !== current) router.go({ name: 'settings', tab: current }, true);
   });
 </script>
+
+{#snippet ops(a: Account, i: number)}
+  <div class="ops">
+    <button class="icon-btn" type="button" aria-label="Move {a.label} up" disabled={i === 0} onclick={() => move(a.kind, i, -1)}><Icon name="up" size={18} /></button>
+    <button class="icon-btn" type="button" aria-label="Move {a.label} down" disabled={i === accounts[a.kind].length - 1} onclick={() => move(a.kind, i, 1)}><Icon name="down" size={18} /></button>
+    <button class="icon-btn" type="button" aria-label="Remove {a.label}" onclick={() => removeAccount(a)}><Icon name="trash" size={18} /></button>
+  </div>
+{/snippet}
 
 <div class="page settings">
   <h1>Settings</h1>
@@ -330,98 +401,161 @@
     <div class="panes">
       {#if current === 'accounts'}
         <section class="panel">
-          <h2>Claude accounts</h2>
-          <p class="muted small">Runs use the first account with quota. When one hits its limit the run moves to the next.</p>
-          <ol class="accounts">
-            {#each accounts as a, i (a.id)}
-              {@const exhausted = atLimit(a)}
+          <h2>AI services</h2>
+          <p class="muted small">The app sends your code only to the services that are on. Switching one off hides its accounts and models but deletes nothing. Runs that are working finish; tickets and jobs that still have to run on it fail until you pick another model.</p>
+          <ul class="toggles">
+            {#each Object.keys(PLATFORM_LABEL) as Platform[] as p (p)}
               <li>
-                <span class="prio">{i + 1}</span>
-                <div class="grow">
-                  <strong>{a.label}</strong>
-                  <p class={['small', { bad: exhausted, warn: !exhausted && a.warning }]}>
-                    {usage(a)}
-                    {#if exhausted || a.warning}<button class="link" type="button" onclick={() => clearLimit(a)}>Mark available</button>{/if}
-                  </p>
-                  <span class="meter"><span class={{ bad: exhausted, warn: a.warning }} style:width="{Math.min(100, a.utilization * 100)}%"></span></span>
-                </div>
-                <div class="ops">
-                  <button class="icon-btn" type="button" aria-label="Move {a.label} up" disabled={i === 0} onclick={() => move(accounts, i, -1)}><Icon name="up" size={18} /></button>
-                  <button class="icon-btn" type="button" aria-label="Move {a.label} down" disabled={i === accounts.length - 1} onclick={() => move(accounts, i, 1)}><Icon name="down" size={18} /></button>
-                  <button class="icon-btn" type="button" aria-label="Remove {a.label}" onclick={() => removeAccount(a)}><Icon name="trash" size={18} /></button>
-                </div>
+                <label>
+                  <span class="grow">{PLATFORM_LABEL[p]}</span>
+                  <input type="checkbox" checked={allows(p)} disabled={platformsBusy || (allows(p) && platforms.length === 1)} onchange={() => togglePlatform(p)} />
+                </label>
               </li>
-            {:else}
-              <li class="muted">No accounts yet. Claude tickets wait until one is added.</li>
             {/each}
-          </ol>
-          <form class="add" onsubmit={addAccount}>
-            <label class="field">Label <input type="text" bind:value={label} placeholder="Max — personal" /></label>
-            <label class="field">
-              Token
-              <input type="password" bind:value={token} autocomplete="off" placeholder="sk-ant-oat01-…" />
-              <span class="muted small">Run <code>claude setup-token</code> on any machine and paste the token.</span>
-            </label>
-            <button class="btn" type="submit" disabled={!label.trim() || !token.trim()}>Add account</button>
-          </form>
-        </section>
-
-        <section class="panel">
-          <h2>ChatGPT accounts</h2>
-          <p class="muted small">
-            Pi models marked <em>ChatGPT plan</em> run on these accounts’ included usage, in this order. When one hits its usage limit the run moves to the next; when all of them have, the ticket waits for the reset.
-          </p>
-          <ol class="accounts">
-            {#each chatgptAccounts as a, i (a.id)}
-              {@const exhausted = atLimit(a)}
-              <li>
-                <span class="prio">{i + 1}</span>
-                <div class="grow">
-                  <strong>{a.label}</strong>
-                  <p class={['small', { bad: exhausted || a.needsSignIn }]}>
-                    {chatgptState(a)}
-                    {#if a.needsSignIn}
-                      <button class="link" type="button" disabled={signInBusy} onclick={() => startSignIn(a)}>Sign in again</button>
-                    {:else if exhausted}
-                      <button class="link" type="button" onclick={() => clearLimit(a)}>Mark available</button>
-                    {/if}
-                  </p>
-                </div>
-                <div class="ops">
-                  <button class="icon-btn" type="button" aria-label="Move {a.label} up" disabled={i === 0} onclick={() => move(chatgptAccounts, i, -1)}><Icon name="up" size={18} /></button>
-                  <button class="icon-btn" type="button" aria-label="Move {a.label} down" disabled={i === chatgptAccounts.length - 1} onclick={() => move(chatgptAccounts, i, 1)}><Icon name="down" size={18} /></button>
-                  <button class="icon-btn" type="button" aria-label="Remove {a.label}" onclick={() => removeAccount(a)}><Icon name="trash" size={18} /></button>
-                </div>
-              </li>
-            {:else}
-              <li class="muted">No ChatGPT accounts yet. Pi tickets on the ChatGPT plan cannot start until one is added.</li>
-            {/each}
-          </ol>
-          {#if signIn}
-            <form class="add" onsubmit={finishSignIn}>
-              {#if signInAgain}<p class="small"><strong>Signing in {signInAgain.label} again</strong></p>{/if}
-              <ol class="steps small">
-                <li><a href={signIn.url} target="_blank" rel="noopener noreferrer">Open the sign-in link</a> and approve in ChatGPT.</li>
-                <li>Your browser then lands on an address starting with <code>http://127.0.0.1:1455</code> that does not load. Copy that whole address.</li>
-                <li>Paste it below within 15 minutes.</li>
-              </ol>
-              {#if !signInAgain}<label class="field">Label <input type="text" bind:value={signInLabel} placeholder="Plus — personal" /></label>{/if}
-              <label class="field">
-                Address
-                <input type="text" inputmode="url" bind:value={signInAddress} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://127.0.0.1:1455/auth/callback?code=…" />
-              </label>
-              <div class="row wrap">
-                <button class="btn" type="submit" disabled={signInBusy || !signInAddress.trim()}>{signInAgain ? 'Sign in again' : 'Add account'}</button>
-                <button class="btn" type="button" onclick={cancelSignIn}>Cancel</button>
-              </div>
-            </form>
-          {:else}
-            <div class="add">
-              <button class="btn" type="button" disabled={signInBusy} onclick={() => startSignIn()}>Add a ChatGPT account</button>
-              <span class="muted small">ChatGPT’s settings list the sign-in as Pi, where you can set a weekly limit for it.</span>
-            </div>
+          </ul>
+          {#if platforms.length === 1}<p class="muted small">At least one service has to stay on.</p>{/if}
+          {#if stranded.length}
+            <p class="small warn">
+              The default model for new tickets of {stranded.map((p) => p.name).join(', ')} runs on a service that is off. Change it in the <a href={href({ name: 'settings', tab: 'project' })}>Project tab</a>, with the project open.
+            </p>
           {/if}
         </section>
+
+        {#if allows('claude')}
+          <section class="panel">
+            <h2>Claude accounts</h2>
+            <p class="muted small">Runs use the first account with quota. When one hits its limit the run moves to the next.</p>
+            <ol class="accounts">
+              {#each accounts.claude as a, i (a.id)}
+                {@const exhausted = atLimit(a)}
+                <li>
+                  <span class="prio">{i + 1}</span>
+                  <div class="grow">
+                    <strong>{a.label}</strong>
+                    <p class={['small', { bad: exhausted, warn: !exhausted && a.warning }]}>
+                      {usage(a)}
+                      {#if exhausted || a.warning}<button class="link" type="button" onclick={() => clearLimit(a)}>Mark available</button>{/if}
+                    </p>
+                    <span class="meter"><span class={{ bad: exhausted, warn: a.warning }} style:width="{Math.min(100, a.utilization * 100)}%"></span></span>
+                  </div>
+                  {@render ops(a, i)}
+                </li>
+              {:else}
+                <li class="muted">No accounts yet. Claude tickets wait until one is added.</li>
+              {/each}
+            </ol>
+            <form class="add" onsubmit={addAccount}>
+              <label class="field">Label <input type="text" bind:value={label} placeholder="Max — personal" /></label>
+              <label class="field">
+                Token
+                <input type="password" bind:value={token} autocomplete="off" placeholder="sk-ant-oat01-…" />
+                <span class="muted small">Run <code>claude setup-token</code> on any machine and paste the token.</span>
+              </label>
+              <button class="btn" type="submit" disabled={!label.trim() || !token.trim()}>Add account</button>
+            </form>
+          </section>
+        {/if}
+
+        {#if allows('chatgpt')}
+          <section class="panel">
+            <h2>ChatGPT accounts</h2>
+            <p class="muted small">
+              Pi models marked <em>ChatGPT plan</em> run on these accounts’ included usage, in this order. When one hits its usage limit the run moves to the next; when all of them have, the ticket waits for the reset.
+            </p>
+            <ol class="accounts">
+              {#each accounts.chatgpt as a, i (a.id)}
+                {@const exhausted = atLimit(a)}
+                <li>
+                  <span class="prio">{i + 1}</span>
+                  <div class="grow">
+                    <strong>{a.label}</strong>
+                    <p class={['small', { bad: exhausted || a.needsSignIn }]}>
+                      {chatgptState(a)}
+                      {#if a.needsSignIn}
+                        <button class="link" type="button" disabled={signInBusy} onclick={() => startSignIn(a)}>Sign in again</button>
+                      {:else if exhausted}
+                        <button class="link" type="button" onclick={() => clearLimit(a)}>Mark available</button>
+                      {/if}
+                    </p>
+                  </div>
+                  {@render ops(a, i)}
+                </li>
+              {:else}
+                <li class="muted">No ChatGPT accounts yet. Pi tickets on the ChatGPT plan cannot start until one is added.</li>
+              {/each}
+            </ol>
+            {#if signIn}
+              <form class="add" onsubmit={finishSignIn}>
+                {#if signInAgain}<p class="small"><strong>Signing in {signInAgain.label} again</strong></p>{/if}
+                <ol class="steps small">
+                  <li><a href={signIn.url} target="_blank" rel="noopener noreferrer">Open the sign-in link</a> and approve in ChatGPT.</li>
+                  <li>Your browser then lands on an address starting with <code>http://127.0.0.1:1455</code> that does not load. Copy that whole address.</li>
+                  <li>Paste it below within 15 minutes.</li>
+                </ol>
+                {#if !signInAgain}<label class="field">Label <input type="text" bind:value={signInLabel} placeholder="Plus — personal" /></label>{/if}
+                <label class="field">
+                  Address
+                  <input type="text" inputmode="url" bind:value={signInAddress} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://127.0.0.1:1455/auth/callback?code=…" />
+                </label>
+                <div class="row wrap">
+                  <button class="btn" type="submit" disabled={signInBusy || !signInAddress.trim()}>{signInAgain ? 'Sign in again' : 'Add account'}</button>
+                  <button class="btn" type="button" onclick={cancelSignIn}>Cancel</button>
+                </div>
+              </form>
+            {:else}
+              <div class="add">
+                <button class="btn" type="button" disabled={signInBusy} onclick={() => startSignIn()}>Add a ChatGPT account</button>
+                <span class="muted small">ChatGPT’s settings list the sign-in as Pi, where you can set a weekly limit for it.</span>
+              </div>
+            {/if}
+          </section>
+        {/if}
+
+        {#if allows('cursor')}
+          <section class="panel">
+            <h2>Cursor keys</h2>
+            <p class="muted small">
+              Pi models marked <em>Cursor</em> run on these API keys, in this order. When one hits its usage limit the run moves to the next; when all of them have, the ticket waits and tries again. Cursor bills these runs.
+            </p>
+            <ol class="accounts">
+              {#each accounts.cursor as a, i (a.id)}
+                {@const exhausted = atLimit(a)}
+                <li>
+                  <span class="prio">{i + 1}</span>
+                  <div class="grow">
+                    <strong>{a.label}</strong>
+                    <p class={['small', { bad: exhausted || a.needsSignIn }]}>
+                      {cursorState(a)}
+                      {#if exhausted}<button class="link" type="button" onclick={() => clearLimit(a)}>Mark available</button>{/if}
+                      <button class="link" type="button" disabled={cursorBusy} onclick={() => replaceCursorKey(a)}>Replace the key</button>
+                    </p>
+                    {#if a.repos > 0}
+                      <p class="small warn">This key can also start Cursor’s own cloud agents on {count(a.repos, 'GitHub repository', 'GitHub repositories')}, outside this app.</p>
+                    {/if}
+                  </div>
+                  {@render ops(a, i)}
+                </li>
+              {:else}
+                <li class="muted">No Cursor keys yet. Tickets on Cursor cannot start until one is added.</li>
+              {/each}
+            </ol>
+            <form class="add" onsubmit={saveCursorKey}>
+              {#if cursorReplace}<p class="small"><strong>Replacing the key of {cursorReplace.label}</strong></p>{/if}
+              <label class="field">
+                Cursor API key
+                <input type="password" bind:value={cursorKey} autocomplete="off" />
+                <span class="muted small">
+                  Create it in Cursor’s dashboard. The agents’ runs can read this key, and a key can do more than run models: where your Cursor account is connected to GitHub, it can also start Cursor’s cloud agents, which push to those repositories. Use a key of an account without that connection when you can.
+                </span>
+              </label>
+              {#if !cursorReplace}<label class="field">Label (optional) <input type="text" bind:value={cursorLabel} placeholder="The key's name at Cursor" /></label>{/if}
+              <div class="row wrap">
+                <button class="btn" type="submit" disabled={cursorBusy || !cursorKey.trim()}>{cursorBusy ? 'Checking with Cursor…' : cursorReplace ? 'Replace the key' : 'Add Cursor key'}</button>
+                {#if cursorReplace}<button class="btn" type="button" onclick={() => replaceCursorKey(null)}>Cancel</button>{/if}
+              </div>
+            </form>
+          </section>
+        {/if}
 
         <section class="panel">
           <h2>GitHub tokens</h2>
@@ -462,14 +596,16 @@
           </form>
         </section>
 
-        <section class="panel">
-          <h2>OpenRouter (Pi)</h2>
-          <p class="small row wrap">
-            {#if s.settings.openrouterConfigured}<span class="badge ok">Key configured</span>{:else}<span class="badge bad">No key</span>{/if}
-            <span class="muted">Spent today: {usd(s.settings.spentTodayUsd)}{#if s.settings.dailyCapUsd > 0} of {usd(s.settings.dailyCapUsd)}{/if}</span>
-          </p>
-          <p class="muted small">The key is read from the file set in the server configuration (<code>openrouterKeyFile</code>).</p>
-        </section>
+        {#if allows('openrouter')}
+          <section class="panel">
+            <h2>OpenRouter (Pi)</h2>
+            <p class="small row wrap">
+              {#if s.settings.openrouterConfigured}<span class="badge ok">Key configured</span>{:else}<span class="badge bad">No key</span>{/if}
+              <span class="muted">Spent today: {usd(s.settings.spentTodayUsd)}{#if s.settings.dailyCapUsd > 0} of {usd(s.settings.dailyCapUsd)}{/if}</span>
+            </p>
+            <p class="muted small">The key is read from the file set in the server configuration (<code>openrouterKeyFile</code>).</p>
+          </section>
+        {/if}
       {:else if current === 'runs'}
         <form class="panel" onsubmit={submitSkillsRepo}>
           <h2>Agent config repo</h2>
@@ -496,8 +632,10 @@
           <div class="grid3">
             <label class="field">Parallel runs <input type="number" min="1" max="20" step="1" required bind:value={parallel} /></label>
             <label class="field">Question lane <input type="number" min="0" max="5" step="1" required bind:value={lane} /></label>
-            <label class="field">Daily spend cap ($) <input type="number" min="0" step="0.5" bind:value={dailyCap} /></label>
-            <label class="field">Per-ticket cap ($) <input type="number" min="0" step="0.5" bind:value={ticketCap} /></label>
+            {#if allows('openrouter')}
+              <label class="field">Daily spend cap ($) <input type="number" min="0" step="0.5" bind:value={dailyCap} /></label>
+              <label class="field">Per-ticket cap ($) <input type="number" min="0" step="0.5" bind:value={ticketCap} /></label>
+            {/if}
           </div>
           <p class="muted small">
             {#if s.settings.maxParallelRunsSet}
@@ -511,7 +649,9 @@
             Question lane: {s.settings.questionLaneRuns === 0 ? 'off' : s.settings.questionLaneRuns}. Explore and design runs may work this many on top of the parallel runs when
             every slot is busy, so new questions reach you without waiting for builds. 0 turns it off; lowering it stops no working run.
           </p>
-          <p class="muted small">Spend caps apply to Pi on OpenRouter; reaching one pauses the run and asks on the card. Runs on the ChatGPT plan add nothing and ignore them. 0 means no cap. The per-ticket cap is the default for new tickets.</p>
+          {#if allows('openrouter')}
+            <p class="muted small">Spend caps apply to Pi on OpenRouter; reaching one pauses the run and asks on the card. Runs on the ChatGPT plan and on Cursor add nothing and ignore them. 0 means no cap. The per-ticket cap is the default for new tickets.</p>
+          {/if}
           <div class="row wrap">
             <button class="btn" type="submit">Save limits</button>
             {#if s.settings.maxParallelRunsSet}
@@ -532,6 +672,9 @@
               <button class="btn" type="submit">Save</button>
             </form>
             <p class="muted small">A run that takes longer is stopped, and its ticket fails with the reason; Retry continues it. 0 uses the default of {s.settings.runTimeoutMinutes} minutes, set in the server configuration.</p>
+            <h3>Defaults for new tickets</h3>
+            <ModelPicker agent={p.agent} model={p.model} effort={p.effort} disabled={defaultsBusy} onchange={(v) => saveDefaults(p, v)} />
+            <p class="muted small">CI watch's tickets and the Manager's own board checks run on this choice too. Tickets you already have keep theirs.</p>
             <div class="row wrap">
               <button class="btn danger" type="button" onclick={() => askDelete(p)}><Icon name="trash" size={18} /> Delete project</button>
             </div>

@@ -42,8 +42,11 @@ type Options struct {
 	// ChatGPT hands out ChatGPT accounts' access tokens; without it, Pi
 	// runs on the ChatGPT plan cannot start.
 	ChatGPT ChatGPT
-	Bus     *Bus
-	Log     *slog.Logger
+	// Cursor checks Cursor accounts' keys; without it, a key Cursor stopped
+	// accepting is not noticed.
+	Cursor Cursor
+	Bus    *Bus
+	Log    *slog.Logger
 	// Now is the clock; tests replace it.
 	Now func() time.Time
 	// Sandbox wraps a command so it sees only the read-write dirs rw, the
@@ -108,6 +111,7 @@ type Orchestrator struct {
 	notifier Notifier
 	skills   Skills
 	chatgpt  ChatGPT
+	cursor   Cursor
 	bus      *Bus
 	log      *slog.Logger
 	now      func() time.Time
@@ -212,7 +216,7 @@ func New(o Options) *Orchestrator {
 	}
 	return &Orchestrator{
 		cfg: o.Config, st: o.Store, gh: o.GitHub, runners: o.Runners, notifier: o.Notifier,
-		skills: o.Skills, chatgpt: o.ChatGPT, bus: o.Bus, log: o.Log, now: o.Now, tick: o.Tick, ciPoll: o.CIPoll, runLimit: o.RunTimeout,
+		skills: o.Skills, chatgpt: o.ChatGPT, cursor: o.Cursor, bus: o.Bus, log: o.Log, now: o.Now, tick: o.Tick, ciPoll: o.CIPoll, runLimit: o.RunTimeout,
 		sandbox: o.Sandbox, register: o.Register, revoke: o.Revoke, added: o.AddedMCP,
 		cleanupEvery: o.CleanupEvery, diskFreed: o.DiskFreed, ciWatchEvery: o.CIWatchEvery,
 		ciKick:    make(chan struct{}, 1),

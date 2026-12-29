@@ -99,28 +99,7 @@ pkgs.testers.runNixOSTest {
           ) config.systemd.services.sprintmind.serviceConfig
           // {
             Type = "oneshot";
-            ExecStart = pkgs.writeShellScript "bwrap-probe" ''
-              set -eux
-              env=$(${pkgs.jq}/bin/jq -r .sandboxEnv ${dataDir}/config.json)
-              mkdir -p ${dataDir}/probe
-              bwrap --unshare-all --share-net --die-with-parent \
-                --ro-bind /nix/store /nix/store \
-                --bind ${dataDir}/probe /work --chdir /work \
-                --proc /proc --dev /dev --tmpfs /tmp \
-                --setenv PATH "$env/bin" --setenv HOME /work \
-                "$env/bin/bash" -c 'git --version && echo hello > /work/out && id -u'
-              test "$(cat ${dataDir}/probe/out)" = hello
-              # Chromium (as used by playwright-mcp) inside the sandbox.
-              chrome=$(echo ${pkgs.playwright-driver.browsers}/chromium-*/chrome-linux*/chrome)
-              bwrap --unshare-all --die-with-parent \
-                --ro-bind /nix/store /nix/store \
-                --bind ${dataDir}/probe /work --chdir /work \
-                --proc /proc --dev /dev --tmpfs /tmp --tmpfs /dev/shm \
-                --setenv HOME /work \
-                "$chrome" --headless --disable-gpu --dump-dom \
-                  'data:text/html,<p id=x>sandboxed-chromium-ok</p>' > ${dataDir}/probe/dom
-              grep -q sandboxed-chromium-ok ${dataDir}/probe/dom
-            '';
+            ExecStart = "${import ./bwrap-probe.nix { inherit pkgs; }} ${dataDir}/config.json ${dataDir}";
           };
       };
 
@@ -277,6 +256,10 @@ pkgs.testers.runNixOSTest {
           out = server.succeed("${env} ${deploy} 2>&1")
           print(out)
           assert "skipping bad-rev" in out
+          # The user was told, once.
+          told = server.succeed("journalctl -u sprintmind.service --no-pager | grep 'update failed'")
+          print(told)
+          assert told.count("Version bad-rev did not pass its health check") == 1, told
           assert versions() == before, versions()
           server.succeed("test ! -e /tmp/nix-store.log")
 
@@ -287,6 +270,8 @@ pkgs.testers.runNixOSTest {
           out = server.fail("${env} ${deploy} 2>&1")
           print(out)
           assert "before activation" in out and "undrained" in out
+          assert "told the app that new-rev failed" in out
+          server.succeed("journalctl -u sprintmind.service --no-pager | grep -q 'Version new-rev could not be built'")
           assert list(versions()) == ["v5", "v6", "v7", "v8"], versions()
           assert running() == "v8"
           server.succeed("grep -qx 'nix-store --gc' /tmp/nix-store.log")

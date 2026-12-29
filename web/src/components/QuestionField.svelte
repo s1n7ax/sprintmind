@@ -1,5 +1,7 @@
 <script lang="ts">
   import { artifactUrl } from '../lib/api';
+  import { app } from '../lib/app.svelte';
+  import { previewHref } from '../lib/preview';
   import { isAnswered, otherAllowed } from '../lib/questions';
   import type { Answer, Question } from '../lib/types';
   import Gallery from './Gallery.svelte';
@@ -116,7 +118,7 @@
             <div class="pv-side">
               {#if o.preview.markdown}<div class="small"><Markdown src={o.preview.markdown} /></div>{/if}
               {#if o.preview.url}
-                <a class="btn small" href={o.preview.url} target="_blank" rel="noopener noreferrer">Open live preview</a>
+                <a class="btn small" href={previewHref(o.preview.url, app.state?.previewUrls)} target="_blank" rel="noopener noreferrer">Open live preview</a>
               {/if}
               {#if o.preview.image}<a class="small" href={artifactUrl(o.preview.image)} target="_blank" rel="noopener noreferrer">Full-size screenshot</a>{/if}
             </div>

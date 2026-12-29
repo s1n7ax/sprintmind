@@ -45,6 +45,25 @@ func (s *Server) drain(w http.ResponseWriter, r *http.Request) error {
 	return s.idle(w, r)
 }
 
+// updateFailed is how the update script says that a new app version could not
+// be installed; the user gets a push notification.
+func (s *Server) updateFailed(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Message string `json:"message"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if in.Message = strings.TrimSpace(in.Message); in.Message == "" {
+		return badRequest("message is required")
+	}
+	s.Log.Error("update failed", "message", in.Message)
+	if s.Push != nil {
+		s.Push.Notify(r.Context(), domain.NotifyUpdate, "Sprintmind could not update itself", in.Message, "/")
+	}
+	return ok(w, map[string]bool{"ok": true})
+}
+
 // Model choices shown as one-tap chips. The Pi chips here are OpenRouter
 // ids; the ChatGPT-plan chips follow them (piModels).
 var models = map[domain.AgentKind][]string{
@@ -54,8 +73,12 @@ var models = map[domain.AgentKind][]string{
 
 // chatgptModels are the default ChatGPT-plan chips: OpenAI model ids from
 // pi's openai catalog (pi 1.6.0). gpt-5.5 is also an OpenRouter chip, so
-// the two platforms show side by side.
+// the platforms show side by side.
 var chatgptModels = []string{"gpt-6.2-sol", "gpt-6.2-astra", "gpt-5.5"}
+
+// cursorModels are the default Cursor chips: model ids of pi-cursor-sdk's
+// catalog (0.5.72), whose "@" part is the context window.
+var cursorModels = []string{"auto-smart", "composer-2.5", "claude-opus-5-5@300k", "claude-sonnet-5-5@300k", "gpt-6.3-astra@272k"}
 
 var efforts = map[domain.AgentKind][]string{
 	domain.AgentClaude: {"low", "medium", "high", "xhigh", "max"},
@@ -70,9 +93,14 @@ const SettingPiModels = "pi_models"
 // chips on the ChatGPT plan, as OpenAI model ids.
 const SettingChatGPTModels = "chatgpt_models"
 
+// SettingCursorModels holds a comma-separated override of the pi model chips
+// on Cursor, as Cursor's model ids.
+const SettingCursorModels = "cursor_models"
+
 // piModels are the Pi chips as model values (domain.PiModel): the
-// OpenRouter ids, then the ChatGPT-plan models as "chatgpt/<id>". Each list
-// is its setting when set, else the default.
+// OpenRouter ids, then the ChatGPT-plan models as "chatgpt/<id>" and Cursor's
+// as "cursor/<id>", without those of a platform switched off in Settings. Each
+// list is its setting when set, else the default.
 func (s *Server) piModels(ctx context.Context) []string {
 	list := func(key string, def []string) []string {
 		if v, found, _ := s.Store.Setting(ctx, key); found && strings.TrimSpace(v) != "" {
@@ -84,7 +112,36 @@ func (s *Server) piModels(ctx context.Context) []string {
 	for _, id := range list(SettingChatGPTModels, chatgptModels) {
 		out = append(out, domain.ChatGPTModelPrefix+id)
 	}
-	return out
+	for _, id := range list(SettingCursorModels, cursorModels) {
+		out = append(out, domain.CursorModelPrefix+id)
+	}
+	return slices.DeleteFunc(out, func(m string) bool { return s.Orch.CheckPlatform(ctx, domain.AgentPi, m) != nil })
+}
+
+// offered are the models the picker lists for each agent; an agent whose
+// every platform is switched off has none.
+func (s *Server) offered(ctx context.Context) map[domain.AgentKind][]string {
+	m := map[domain.AgentKind][]string{}
+	if s.Orch.CheckAllowed(ctx, domain.PlatformClaude) == nil {
+		m[domain.AgentClaude] = models[domain.AgentClaude]
+	}
+	if pi := s.piModels(ctx); len(pi) > 0 {
+		m[domain.AgentPi] = pi
+	}
+	return m
+}
+
+// checkChoice completes and checks the agent and model a project or schedule
+// is saved with: none means Claude, or the first model this server offers
+// where Claude is switched off.
+func (s *Server) checkChoice(ctx context.Context, agent *domain.AgentKind, model *string) error {
+	if *agent == "" {
+		*agent = domain.AgentClaude
+		if m := s.offered(ctx); len(m[domain.AgentClaude]) == 0 && len(m[domain.AgentPi]) > 0 {
+			*agent, *model = domain.AgentPi, m[domain.AgentPi][0]
+		}
+	}
+	return s.Orch.CheckPlatform(ctx, *agent, *model)
 }
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
@@ -107,7 +164,6 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	m := map[domain.AgentKind][]string{domain.AgentClaude: models[domain.AgentClaude], domain.AgentPi: s.piModels(ctx)}
 	waiting, err := waitingOnYou(ctx, s.Store)
 	if err != nil {
 		return err
@@ -126,7 +182,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 	}
 	return ok(w, map[string]any{
 		"version": s.Version, "projects": projects, "accounts": accounts, "githubTokens": tokens, "settings": settings,
-		"models": m, "efforts": efforts, "vapidPublicKey": vapid, "preview": s.Orch.Preview(),
+		"models": s.offered(ctx), "efforts": efforts, "previewUrls": s.PreviewURLs, "vapidPublicKey": vapid, "preview": s.Orch.Preview(),
 		// Agents listed here see images only with the listed models; every
 		// model of an agent not listed sees them.
 		"imageModels": map[domain.AgentKind][]string{domain.AgentPi: s.Orch.PiImageModels()},
@@ -223,8 +279,8 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) error {
 	if p.Name == "" {
 		p.Name = strings.Split(p.Repo, "/")[1]
 	}
-	if p.Agent == "" {
-		p.Agent = domain.AgentClaude
+	if err := s.checkChoice(r.Context(), &p.Agent, &p.Model); err != nil {
+		return err
 	}
 	if p.DefaultBranch == "" {
 		branch, err := s.GitHub.DefaultBranch(r.Context(), p.Repo)
@@ -284,6 +340,11 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) error {
 	setIf(&p.Effort, in.Effort)
 	setIf(&p.Agent, in.Agent)
 	setIf(&p.CIWatch, in.CIWatch)
+	if in.Agent != nil || in.Model != nil {
+		if err := s.checkChoice(r.Context(), &p.Agent, &p.Model); err != nil {
+			return err
+		}
+	}
 	if err := s.Store.UpdateProject(r.Context(), p); err != nil {
 		return err
 	}
@@ -859,6 +920,9 @@ func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) error {
 	if err := validSchedule(&sc); err != nil {
 		return err
 	}
+	if err := s.checkChoice(r.Context(), &sc.Agent, &sc.Model); err != nil {
+		return err
+	}
 	sc, err = s.Store.CreateSchedule(r.Context(), sc)
 	if err != nil {
 		return err
@@ -875,9 +939,6 @@ func validSchedule(sc *domain.Schedule) error {
 		return badRequest(err.Error())
 	}
 	sc.NextRunAt = &next
-	if sc.Agent == "" {
-		sc.Agent = domain.AgentClaude
-	}
 	return nil
 }
 
@@ -911,6 +972,11 @@ func (s *Server) patchSchedule(w http.ResponseWriter, r *http.Request) error {
 	setIf(&sc.Enabled, in.Enabled)
 	if err := validSchedule(&sc); err != nil {
 		return err
+	}
+	if in.Agent != nil || in.Model != nil {
+		if err := s.checkChoice(r.Context(), &sc.Agent, &sc.Model); err != nil {
+			return err
+		}
 	}
 	if err := s.Store.UpdateSchedule(r.Context(), sc); err != nil {
 		return err
@@ -948,6 +1014,9 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
+	if err := s.Orch.CheckAllowed(r.Context(), domain.PlatformClaude); err != nil {
+		return err
+	}
 	in.Token = strings.TrimSpace(in.Token)
 	if in.Label == "" || in.Token == "" {
 		return badRequest("an account needs a label and the token from `claude setup-token`")
@@ -972,6 +1041,9 @@ func (s *Server) beginChatGPTSignIn(w http.ResponseWriter, r *http.Request) erro
 	if err := decode(r, &in); err != nil {
 		return err
 	}
+	if err := s.Orch.CheckAllowed(r.Context(), domain.PlatformChatGPT); err != nil {
+		return err
+	}
 	si, err := s.ChatGPT.Begin(r.Context(), in.AccountID)
 	if err != nil {
 		return err
@@ -990,7 +1062,43 @@ func (s *Server) finishChatGPTSignIn(w http.ResponseWriter, r *http.Request) err
 	if err := decode(r, &in); err != nil {
 		return err
 	}
+	if err := s.Orch.CheckAllowed(r.Context(), domain.PlatformChatGPT); err != nil {
+		return err
+	}
 	a, err := s.ChatGPT.Finish(r.Context(), r.PathValue("sid"), in.Address, in.Label)
+	if err != nil {
+		return err
+	}
+	s.Orch.Kick()
+	return ok(w, a)
+}
+
+// addCursorKey checks a Cursor API key with Cursor and adds it as an account.
+func (s *Server) addCursorKey(w http.ResponseWriter, r *http.Request) error {
+	return s.saveCursorKey(w, r, 0)
+}
+
+// replaceCursorKey gives a Cursor account a new key.
+func (s *Server) replaceCursorKey(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "aid")
+	if err != nil {
+		return err
+	}
+	return s.saveCursorKey(w, r, id)
+}
+
+func (s *Server) saveCursorKey(w http.ResponseWriter, r *http.Request, id int64) error {
+	var in struct {
+		Label string `json:"label"`
+		Key   string `json:"key"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if err := s.Orch.CheckAllowed(r.Context(), domain.PlatformCursor); err != nil {
+		return err
+	}
+	a, err := s.Cursor.Save(r.Context(), id, in.Label, in.Key)
 	if err != nil {
 		return err
 	}
@@ -1100,12 +1208,18 @@ type Settings struct {
 	// ChatGPTModels overrides the ChatGPT-plan chips (OpenAI model ids);
 	// null when the app's own list is used.
 	ChatGPTModels []string `json:"chatgptModels"`
+	// CursorModels overrides the Cursor chips (Cursor's model ids); null when
+	// the app's own list is used.
+	CursorModels []string `json:"cursorModels"`
 	// QuestionLaneRuns is how many explore and design runs may work on top
 	// of the parallel-run limit; 0 means the question lane is off.
 	QuestionLaneRuns int `json:"questionLaneRuns"`
 	// SkillsRepo is the agent config repo ("owner/name"); empty means runs use
 	// the built-in skills.
 	SkillsRepo string `json:"skillsRepo"`
+	// Platforms are the AI services switched on: the only ones this server
+	// may send code to.
+	Platforms []domain.Platform `json:"platforms"`
 }
 
 func (s *Server) settings(ctx context.Context) (Settings, error) {
@@ -1120,6 +1234,9 @@ func (s *Server) settings(ctx context.Context) (Settings, error) {
 		}
 		st.MaxParallelRuns, st.MaxParallelRunsDefault, st.MaxParallelRunsSet = l.Effective(), l.Default, l.Set > 0
 		if st.QuestionLaneRuns, err = s.Orch.QuestionLane(ctx); err != nil {
+			return st, err
+		}
+		if st.Platforms, err = s.Orch.Platforms(ctx); err != nil {
 			return st, err
 		}
 	}
@@ -1139,6 +1256,9 @@ func (s *Server) settings(ctx context.Context) (Settings, error) {
 	}
 	if v, found, _ := s.Store.Setting(ctx, SettingChatGPTModels); found {
 		st.ChatGPTModels = splitList(v)
+	}
+	if v, found, _ := s.Store.Setting(ctx, SettingCursorModels); found {
+		st.CursorModels = splitList(v)
 	}
 	st.SkillsRepo, _, err = s.Store.Setting(ctx, skills.SettingRepo)
 	return st, err
@@ -1171,12 +1291,16 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		// with or without the "chatgpt/" of a model value; [] goes back to
 		// the app's own list.
 		ChatGPTModels []string `json:"chatgptModels"`
-		SkillsRepo    *string  `json:"skillsRepo"`
+		// CursorModels replaces the Cursor chips in the same way.
+		CursorModels []string `json:"cursorModels"`
+		SkillsRepo   *string  `json:"skillsRepo"`
 		// MaxParallelRuns sets the parallel-run limit; 0 goes back to the
 		// server config's value.
 		MaxParallelRuns *int `json:"maxParallelRuns"`
 		// QuestionLaneRuns sets the question lane's size; 0 turns it off.
 		QuestionLaneRuns *int `json:"questionLaneRuns"`
+		// Platforms switches these AI services on and every other one off.
+		Platforms *[]domain.Platform `json:"platforms"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -1189,6 +1313,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	if in.QuestionLaneRuns != nil {
 		if err := orchestrator.CheckQuestionLane(*in.QuestionLaneRuns); err != nil {
+			return err
+		}
+	}
+	if in.Platforms != nil {
+		if err := orchestrator.CheckPlatforms(*in.Platforms); err != nil {
 			return err
 		}
 	}
@@ -1214,12 +1343,21 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	if in.ChatGPTModels != nil {
-		ids := make([]string, 0, len(in.ChatGPTModels))
-		for _, m := range in.ChatGPTModels {
-			ids = append(ids, strings.TrimPrefix(strings.TrimSpace(m), domain.ChatGPTModelPrefix))
+	for _, l := range []struct {
+		models      []string
+		key, prefix string
+	}{
+		{in.ChatGPTModels, SettingChatGPTModels, domain.ChatGPTModelPrefix},
+		{in.CursorModels, SettingCursorModels, domain.CursorModelPrefix},
+	} {
+		if l.models == nil {
+			continue
 		}
-		if err := s.Store.SetSetting(ctx, SettingChatGPTModels, strings.Join(ids, ",")); err != nil {
+		ids := make([]string, 0, len(l.models))
+		for _, m := range l.models {
+			ids = append(ids, strings.TrimPrefix(strings.TrimSpace(m), l.prefix))
+		}
+		if err := s.Store.SetSetting(ctx, l.key, strings.Join(ids, ",")); err != nil {
 			return err
 		}
 	}
@@ -1230,6 +1368,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	if in.QuestionLaneRuns != nil {
 		if err := s.Orch.SetQuestionLane(ctx, *in.QuestionLaneRuns); err != nil {
+			return err
+		}
+	}
+	if in.Platforms != nil {
+		if err := s.Orch.SetPlatforms(ctx, *in.Platforms); err != nil {
 			return err
 		}
 	}
@@ -1352,6 +1495,9 @@ func (s *Server) startBench(w http.ResponseWriter, r *http.Request) error {
 		if err := decode(r, &in); err != nil {
 			return err
 		}
+	}
+	if err := s.Orch.CheckAllowed(r.Context(), domain.PlatformClaude); err != nil {
+		return err
 	}
 	started, err := s.Bench.Start(r.Context(), in.Skills)
 	if err != nil {

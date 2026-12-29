@@ -36,6 +36,7 @@ describe('accountProblems', () => {
     warning: false,
     utilization: 0,
     needsSignIn: false,
+    repos: 0,
     createdAt: '',
     ...o,
   });

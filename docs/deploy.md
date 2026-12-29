@@ -5,6 +5,9 @@ The flake ships an example host, `nixosConfigurations.droplet`
 `packages.x86_64-linux.do-image`. The image is built on your machine, so the
 2 GB droplet never runs an installer (no nixos-anywhere).
 
+To run Sprintmind on your own computer with Docker, see
+[self-host.md](self-host.md) instead.
+
 The app binds `127.0.0.1` only. `tailscale serve` publishes it on the tailnet
 over HTTPS (port 443, previews on 8443). The firewall opens only Tailscale's
 UDP port, plus SSH (key-only) until you close it.
@@ -225,6 +228,9 @@ setting or replace the token file and restart the service.
    failure: `nixos-rebuild switch --rollback`, the revision is remembered as
    failed, and the app is checked again. Once the rollback succeeded, the
    failed version is deleted, so it never takes one of the places below.
+   The app sends a push notification ("The app could not update itself" in
+   Settings → Notifications), once per revision; also when step 3 could not
+   build one.
 5. `POST /api/drain {"drain":false}`.
 6. Keeps the running app version and the `keepVersions` (default 3) before
    it, so the droplet can always roll back that far, and deletes the older

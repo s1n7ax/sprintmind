@@ -16,6 +16,10 @@ import (
 // ErrInvalid wraps a request the user (or agent) got wrong.
 var ErrInvalid = errors.New("invalid request")
 
+// reason is err's message without ErrInvalid's own words, for a place that
+// already says something went wrong.
+func reason(err error) string { return strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ") }
+
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }
@@ -129,6 +133,9 @@ func (o *Orchestrator) CreateTicket(ctx context.Context, projectID int64, in New
 	}
 	if t.Agent == "" {
 		t.Agent, t.Model, t.Effort = p.Agent, p.Model, p.Effort
+	}
+	if err := o.CheckPlatform(ctx, t.Agent, t.Model); err != nil {
+		return domain.Ticket{}, err
 	}
 	// The images go in with the ticket, so its first run never starts
 	// without them.
@@ -256,6 +263,11 @@ func (o *Orchestrator) PatchTicket(ctx context.Context, id int64, p TicketPatch)
 		}
 		if p.Model != nil {
 			t.Model = *p.Model
+		}
+		if p.Agent != nil || p.Model != nil {
+			if err := o.CheckPlatform(ctx, t.Agent, t.Model); err != nil {
+				return err
+			}
 		}
 		if p.Effort != nil {
 			t.Effort = *p.Effort

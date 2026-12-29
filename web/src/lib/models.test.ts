@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentModelLabel, modelLabel, piPlatform } from './models';
+import { agentModelLabel, modelLabel, piPlatform, PLATFORM_LABEL, platformOf } from './models';
 
 describe('model chip labels', () => {
   it('keeps Claude models as they were', () => {
@@ -9,13 +9,24 @@ describe('model chip labels', () => {
   it('names the platform of every Pi model, so a model on both is two chips', () => {
     expect(agentModelLabel('pi', 'chatgpt/gpt-5.5')).toBe('gpt-5.5 · ChatGPT plan');
     expect(agentModelLabel('pi', 'openai/gpt-5.5')).toBe('gpt-5.5 · OpenRouter');
+    expect(agentModelLabel('pi', 'cursor/composer-2.5')).toBe('composer-2.5 · Cursor');
     expect(agentModelLabel('pi', 'chatgpt/gpt-5.5')).not.toBe(agentModelLabel('pi', 'openai/gpt-5.5'));
   });
   it('reads a Pi model from before the ChatGPT plan as OpenRouter', () => {
-    expect(piPlatform('anthropic/claude-sonnet-latest')).toBe('OpenRouter');
-    expect(piPlatform('chatgpt/gpt-6.2-sol')).toBe('ChatGPT plan');
+    expect(piPlatform('anthropic/claude-sonnet-latest')).toBe('openrouter');
+    expect(piPlatform('chatgpt/gpt-6.2-sol')).toBe('chatgpt');
   });
   it('leaves an empty model empty', () => {
     expect(agentModelLabel('pi', '')).toBe('');
+  });
+});
+
+describe('platformOf', () => {
+  it('names the AI service of every agent and model', () => {
+    expect(platformOf('claude', 'opus')).toBe('claude');
+    expect(platformOf('pi', 'chatgpt/gpt-5.5')).toBe('chatgpt');
+    expect(platformOf('pi', 'cursor/composer-2.5')).toBe('cursor');
+    expect(platformOf('pi', 'openai/gpt-5.5')).toBe('openrouter');
+    expect(Object.keys(PLATFORM_LABEL)).toEqual(['claude', 'chatgpt', 'cursor', 'openrouter']);
   });
 });

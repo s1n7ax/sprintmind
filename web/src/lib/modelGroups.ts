@@ -1,16 +1,16 @@
 // The Model picker's groups: one per place a run can go (Claude on Claude
-// accounts, Pi on the ChatGPT plan, Pi on OpenRouter), so each platform is
+// accounts, Pi on the ChatGPT plan, Pi on Cursor, Pi on OpenRouter), so each platform is
 // named once instead of on every model.
 
 import type { AgentInfo } from './app.svelte';
-import { CHATGPT_PREFIX, modelLabel } from './models';
+import { modelLabel, PI_PLATFORM_LABEL, piPlatform, type PiPlatform } from './models';
 import type { AgentKind } from './types';
 
 export interface ModelGroup {
-  /** "claude", "chatgpt", "openrouter", or another agent's kind. */
+  /** "claude", "chatgpt", "cursor", "openrouter", or another agent's kind. */
   key: string;
   agent: AgentKind;
-  /** The group's name on its switch: "Claude", "ChatGPT plan", "OpenRouter". */
+  /** The group's name on its switch: "Claude", "ChatGPT plan", "Cursor", "OpenRouter". */
   title: string;
   /** What runs there and who pays, in a few words. */
   note: string;
@@ -22,9 +22,15 @@ const item = (id: string) => ({ id, label: modelLabel(id) });
 
 /** The key of the group a model value belongs to, whether or not the group lists it. */
 export function groupKey(agent: AgentKind, model: string): string {
-  if (agent !== 'pi') return agent;
-  return model.startsWith(CHATGPT_PREFIX) ? 'chatgpt' : 'openrouter';
+  return agent === 'pi' ? piPlatform(model) : agent;
 }
+
+/** What runs on each of Pi's platforms and who pays. */
+const PI_NOTE: Record<PiPlatform, string> = {
+  chatgpt: "Pi on your ChatGPT accounts' included usage",
+  cursor: 'Pi on your Cursor keys, billed by Cursor',
+  openrouter: 'Pi, billed per token, counts toward spend caps',
+};
 
 /** The picker's groups, subscriptions first and pay-per-token last; a group with no models is left out. */
 export function modelGroups(agents: AgentInfo[]): ModelGroup[] {
@@ -36,10 +42,9 @@ export function modelGroups(agents: AgentInfo[]): ModelGroup[] {
     if (a.kind === 'claude') {
       add('claude', a.kind, a.label, 'Claude Code on your Claude accounts', a.models);
     } else if (a.kind === 'pi') {
-      const plan = a.models.filter((id) => groupKey('pi', id) === 'chatgpt');
-      const router = a.models.filter((id) => groupKey('pi', id) === 'openrouter');
-      add('chatgpt', a.kind, 'ChatGPT plan', "Pi on your ChatGPT accounts' included usage", plan);
-      add('openrouter', a.kind, 'OpenRouter', 'Pi, billed per token, counts toward spend caps', router);
+      for (const p of Object.keys(PI_NOTE) as PiPlatform[]) {
+        add(p, a.kind, PI_PLATFORM_LABEL[p], PI_NOTE[p], a.models.filter((id) => piPlatform(id) === p));
+      }
     } else {
       add(a.kind, a.kind, a.label, '', a.models);
     }
@@ -47,7 +52,7 @@ export function modelGroups(agents: AgentInfo[]): ModelGroup[] {
   return out.sort((x, y) => rank(x.key) - rank(y.key));
 }
 
-const ORDER = ['claude', 'chatgpt', 'openrouter'];
+const ORDER = ['claude', 'chatgpt', 'cursor', 'openrouter'];
 const rank = (key: string) => (ORDER.includes(key) ? ORDER.indexOf(key) : ORDER.length);
 
 /**

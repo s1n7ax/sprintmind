@@ -1,6 +1,6 @@
 # Sprintmind
 
-A lightweight, self-hosted, mobile-first board for coding agents. You file an idea as a ticket. Agents (Claude Code on your Pro/Max subscriptions, or Pi on your ChatGPT plan or through OpenRouter) work it through the `/ship` flow:
+A lightweight, self-hosted, mobile-first board for coding agents. You file an idea as a ticket. Agents (Claude Code on your Pro/Max subscriptions, or Pi on your ChatGPT plan, on Cursor or through OpenRouter) work it through the `/ship` flow:
 
 https://github.com/user-attachments/assets/fb9f5ded-ba3d-4c05-843d-5589b313c9e3
 
@@ -25,10 +25,12 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
   - Add several subscription accounts.
   - On a usage limit, the run moves to the next account, or waits for the reset.
   - Runs use only the official `claude` CLI ([ADR 0001](docs/adr/0001-drive-the-official-claude-cli.md)).
-- **Pi on your ChatGPT plan or OpenRouter:**
-  - Pick the model and effort with one tap; every Pi model names its platform, the ChatGPT plan or OpenRouter.
+- **Pi on your ChatGPT plan, Cursor or OpenRouter:**
+  - Pick the model and effort with one tap; every Pi model names its platform.
   - ChatGPT accounts are added from your phone in Settings and rotate like Claude accounts; at their usage limit the ticket waits for the reset ([ADR 0017](docs/adr/0017-pi-uses-the-chatgpt-plan-not-the-codex-cli.md)).
+  - Cursor API keys are added in Settings and rotate the same way.
   - Per-ticket and daily spend caps for OpenRouter.
+- **Only the AI services you allow:** switch the others off in Settings, and the app neither offers nor uses them.
 - **Live runs:** stream the log, send a message, pause, resume, stop.
 - **Skills:**
   - Taken from one GitHub repo you set in Settings (the Agent config repo), at the latest commit of its default branch, checked at every run start ([ADR 0012](docs/adr/0012-skills-come-from-one-github-repo.md)).
@@ -44,11 +46,20 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
   - The app's own MCP server holds the GitHub tokens, so agents never do ([ADR 0002](docs/adr/0002-agents-hold-no-github-credential.md)).
 - **Isolation:** one bubblewrap sandbox per run ([ADR 0003](docs/adr/0003-bubblewrap-per-run.md)).
 - **Push notifications:** choose which events notify you.
-- **Tailscale only:** never exposed publicly ([ADR 0006](docs/adr/0006-tailscale-only.md)).
+- **Never exposed publicly:** a cloud server is reached over Tailscale only ([ADR 0006](docs/adr/0006-tailscale-only.md)), and one on your own computer only from there, or from your local network when you allow it ([ADR 0022](docs/adr/0022-a-local-server-is-reached-on-its-own-computer-not-over-tailscale.md)).
 
-## Deploy
+## Run it
 
-NixOS on a 2 GB DigitalOcean droplet, from a prebuilt image, with idle-safe auto-deploy and rollback. See [docs/deploy.md](docs/deploy.md).
+**On your own computer**, with Docker:
+
+```sh
+curl -fLO https://raw.githubusercontent.com/s1n7ax/sprintmind/main/compose.yaml
+docker compose up -d
+```
+
+See [docs/self-host.md](docs/self-host.md).
+
+**On a server in the cloud:** NixOS on a 2 GB DigitalOcean droplet, from a prebuilt image, with idle-safe auto-deploy and rollback. See [docs/deploy.md](docs/deploy.md).
 
 ## Develop
 

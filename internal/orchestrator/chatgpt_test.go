@@ -400,7 +400,7 @@ func TestChatGPTSignInLostSwitchesAccount(t *testing.T) {
 	f.mu.Unlock()
 	r1.Sess.Finish(agent.Event{Err: errors.New(`pi: OpenAI API error (401): {"error":{"code":"token_revoked"}}`)})
 	r2 := h.nextRun()
-	if got := h.run(r1.ID()); got.Status != domain.RunLimited || got.Error != signInStopped {
+	if got := h.run(r1.ID()); got.Status != domain.RunLimited || got.Error != signInStopped(got) {
 		t.Fatalf("first run = %s %q", got.Status, got.Error)
 	}
 	if acc, _ := h.st.Account(h.ctx, a.ID); !acc.NeedsSignIn {

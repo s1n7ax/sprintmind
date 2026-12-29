@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/s1n7ax/sprintmind/internal/addedmcp"
@@ -22,6 +23,7 @@ import (
 	"github.com/s1n7ax/sprintmind/internal/api"
 	"github.com/s1n7ax/sprintmind/internal/chatgpt"
 	"github.com/s1n7ax/sprintmind/internal/config"
+	"github.com/s1n7ax/sprintmind/internal/cursor"
 	"github.com/s1n7ax/sprintmind/internal/domain"
 	"github.com/s1n7ax/sprintmind/internal/mcpserver"
 	"github.com/s1n7ax/sprintmind/internal/orchestrator"
@@ -43,8 +45,10 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	}
 	defer st.Close()
 
+	// The contact in every push message. Push services want a public address
+	// there, which a local server's http://localhost is not.
 	subject := cfg.PublicURL
-	if subject == "" {
+	if !strings.HasPrefix(subject, "https://") {
 		subject = "https://github.com/s1n7ax/sprintmind"
 	}
 	notifier, err := NewNotifier(ctx, st, subject, log)
@@ -71,7 +75,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 
 	runners := map[domain.AgentKind]agent.Runner{
 		domain.AgentClaude: &claude.Runner{Bin: cfg.ClaudeBin},
-		domain.AgentPi:     &pi.Runner{Bin: cfg.PiBin},
+		domain.AgentPi:     &pi.Runner{Bin: cfg.PiBin, CursorExtension: cfg.PiCursorExtension},
 		domain.AgentFake:   &fake.Runner{},
 	}
 	if cfg.FakeAgents {
@@ -82,6 +86,8 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	// ChatGPT accounts sign in and refresh here; runs only get their access
 	// tokens (ADR 0017).
 	cg := &chatgpt.Service{St: st, AuthURL: cfg.OpenAIAuthURL}
+
+	ck := &cursor.Service{St: st, APIURL: cfg.CursorAPIURL}
 
 	// The header's CPU, RAM and disk readout: sampled once here, pushed to
 	// every open device. The disk is read again after a cleanup freed space.
@@ -94,7 +100,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	mcp := mcpserver.New(host)
 	added := newAddedMCP(cfg, st, log)
 	opts := orchestrator.Options{
-		Config: cfg, Store: st, GitHub: gh, Runners: runners, Notifier: notifier, Skills: sk, ChatGPT: cg, Log: log, Bus: bus,
+		Config: cfg, Store: st, GitHub: gh, Runners: runners, Notifier: notifier, Skills: sk, ChatGPT: cg, Cursor: ck, Log: log, Bus: bus,
 		DiskFreed: sys.RefreshDisk,
 		Register: func(ri orchestrator.RunInfo) (string, error) {
 			// The agent may hand over any file in its project directory
@@ -138,13 +144,14 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 
 	srv := &api.Server{
 		Auth: auth,
-		Orch: orch, Store: st, GitHub: gh, Tokens: gh, Skills: sk, MCP: added, Bench: bench, Push: notifier, ChatGPT: cg, SPA: spa, Log: log, Version: version,
+		Orch: orch, Store: st, GitHub: gh, Tokens: gh, Skills: sk, MCP: added, Bench: bench, Push: notifier, ChatGPT: cg, Cursor: ck, SPA: spa, Log: log, Version: version,
 		OpenRouterConfigured: func() bool {
 			k, err := config.ReadSecret(cfg.OpenRouterKeyFile)
 			return err == nil && k != ""
 		},
 		RunTimeoutMinutes: func() int { return cfg.RunTimeoutMinutes },
 		System:            sys.Latest,
+		PreviewURLs:       previewURLs(cfg),
 	}
 
 	servers := []*http.Server{
@@ -184,6 +191,18 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 		_ = s.Shutdown(shutdown)
 	}
 	return err
+}
+
+// previewURLs are the addresses the preview is served at: on this computer
+// (or the tailnet), and over phone access.
+func previewURLs(cfg config.Config) []string {
+	out := []string{}
+	for _, u := range []string{cfg.PreviewURL, cfg.PhonePreviewURL} {
+		if u != "" {
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 // loadAuth reads the login token, creating it on first start, and the
@@ -257,7 +276,7 @@ func loadPiImageModels(ctx context.Context, cfg config.Config, orch *orchestrato
 			ReadOnly: cfg.SandboxPaths, NoNetwork: true,
 		}.Wrap()
 	}
-	ms, err := pi.Runner{Bin: cfg.PiBin}.ImageModels(ctx, dir, wrap)
+	ms, err := pi.Runner{Bin: cfg.PiBin, CursorExtension: cfg.PiCursorExtension}.ImageModels(ctx, dir, wrap)
 	if err != nil {
 		log.Warn("pi model catalog; every pi model counts as unable to see images", "err", err)
 		return

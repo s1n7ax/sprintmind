@@ -96,6 +96,10 @@ func TestRunSuccess(t *testing.T) {
 	if got := logs(evs, domain.EventToolResult); !slices.Equal(got, []string{"a.go"}) {
 		t.Errorf("tool results = %q", got)
 	}
+	// The fake sends an extension's notice and dialog, whose message is text.
+	if got := logs(evs, domain.EventError); len(got) != 0 {
+		t.Errorf("errors = %q", got)
+	}
 
 	var got struct{ Args, Env []string }
 	b, _ := os.ReadFile(rec)
@@ -123,10 +127,51 @@ func TestArgsPlatform(t *testing.T) {
 		{"openai/gpt-6.2-sol", "openrouter", "openai/gpt-6.2-sol"},
 		{"anthropic/claude-sonnet-latest", "openrouter", "anthropic/claude-sonnet-latest"},
 	} {
-		got := Runner{}.Args(agent.Spec{Model: tc.model})
+		got := Runner{CursorExtension: "/ext"}.Args(agent.Spec{Model: tc.model})
 		want := []string{"--mode", "rpc", "--provider", tc.provider, "--model", tc.id}
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: args = %q, want %q", tc.model, got, want)
+		}
+	}
+	// Only a run on Cursor loads the extension.
+	got := Runner{CursorExtension: "/ext"}.Args(agent.Spec{Model: "cursor/composer-2.5"})
+	want := []string{"--mode", "rpc", "--provider", "cursor", "--extension", "/ext", "--model", "composer-2.5"}
+	if !slices.Equal(got, want) {
+		t.Errorf("cursor: args = %q, want %q", got, want)
+	}
+	if _, err := (Runner{}).Start(t.Context(), agent.Spec{Model: "cursor/composer-2.5"}); err == nil || !strings.Contains(err.Error(), "no Cursor extension") {
+		t.Errorf("without the extension: %v", err)
+	}
+}
+
+// Pi tries some of Cursor's rate limits again by itself, so a limit counts
+// only when the run ends on it.
+func TestCursorLimitCountsWhenItEndsTheRun(t *testing.T) {
+	msgEnd := func(stop, msg string) []byte {
+		b, _ := json.Marshal(map[string]any{"type": "message_end", "message": map[string]any{
+			"role": "assistant", "content": []any{}, "stopReason": stop, "errorMessage": msg}})
+		return b
+	}
+	for msg, want := range map[string]bool{
+		"RateLimitError: too many requests":             true,
+		"You've hit your usage limit for this month":    true,
+		"Your team reached its spending limit":          true,
+		"[resource_exhausted] Error":                    true,
+		"Cursor SDK authentication failed":              false,
+		"connection reset while waiting for the server": false,
+	} {
+		p := parser{platform: domain.PlatformCursor}
+		evs, _, _ := p.handle(msgEnd("error", msg))
+		for _, ev := range evs {
+			if ev.Limit != nil {
+				t.Errorf("%s: reported at once", msg)
+			}
+		}
+		if got := p.limit != nil; got != want {
+			t.Errorf("%s: limit = %v, want %v", msg, got, want)
+		}
+		if _, _, err := p.handle(msgEnd("stop", "")); err != nil || p.limit != nil {
+			t.Errorf("%s: still a limit after the run recovered", msg)
 		}
 	}
 }

@@ -14,19 +14,22 @@ import (
 )
 
 // ImageModels asks pi's built-in model catalog (`pi --list-models`) which
-// models can look at images, on either platform, as the app's model values
+// models can look at images, on every platform, as the app's model values
 // (domain.PiModel). dir is an empty, writable directory used as pi's home
 // and agent dir; wrap, when set, runs pi in a sandbox. The catalog is
 // offline, so the sandbox may (and should) have no network. pi lists a
 // provider's models only when it has a key for it, so each gets a
-// placeholder one.
+// placeholder one. Cursor's come from the list its extension ships with.
 func (r Runner) ImageModels(ctx context.Context, dir string, wrap func(argv, env []string) ([]string, []string)) (map[string]bool, error) {
 	bin := r.Bin
 	if bin == "" {
 		bin = "pi"
 	}
 	argv := []string{bin, "--list-models"}
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "PI_CODING_AGENT_DIR=" + dir}
+	if r.CursorExtension != "" {
+		argv = append(argv, "--extension", r.CursorExtension)
+	}
+	env := []string{"PI_OFFLINE=1", "PATH=" + os.Getenv("PATH"), "HOME=" + dir, "PI_CODING_AGENT_DIR=" + dir}
 	for _, provider := range providers {
 		env = append(env, strings.ToUpper(strings.ReplaceAll(provider, "-", "_"))+"_API_KEY=unused")
 	}
@@ -51,14 +54,18 @@ func (r Runner) ImageModels(ctx context.Context, dir string, wrap func(argv, env
 // columns (provider, model, …, images) and one whitespace-separated row per
 // model. It returns the models of the app's platforms whose images column
 // is "yes", as model values: an OpenRouter id as it is, an openai model as
-// "chatgpt/<id>". pi marks moving aliases with a leading "~"; they are
-// stored without it, the way model ids are passed to --model.
+// "chatgpt/<id>", a cursor one as "cursor/<id>". pi marks moving aliases with
+// a leading "~"; they are stored without it, the way model ids are passed to
+// --model.
 func ParseImageModels(out []byte) map[string]bool {
 	prefix := map[string]string{}
 	for platform, provider := range providers {
 		prefix[provider] = ""
-		if platform == domain.PlatformChatGPT {
+		switch platform {
+		case domain.PlatformChatGPT:
 			prefix[provider] = domain.ChatGPTModelPrefix
+		case domain.PlatformCursor:
+			prefix[provider] = domain.CursorModelPrefix
 		}
 	}
 	ms := map[string]bool{}

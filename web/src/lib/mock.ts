@@ -4,6 +4,7 @@
 import { ApiError, setArtifactResolver, setEventSource, setTransport, type Transport } from './api';
 import { MAX_IMAGE_MB, MAX_IMAGES } from './images';
 import { inQuestionLane } from './lane';
+import { PLATFORM_LABEL, platformOf } from './models';
 import { progress } from './questions';
 import type {
   Account,
@@ -21,6 +22,7 @@ import type {
   MessageData,
   NewProjectResult,
   NotifyEvent,
+  Platform,
   PreviewInfo,
   Project,
   Proof,
@@ -72,11 +74,13 @@ const models: Partial<Record<AgentKind, string[]>> = {
     'chatgpt/gpt-6.2-sol',
     'chatgpt/gpt-6.2-astra',
     'chatgpt/gpt-5.5',
+    'cursor/auto-smart',
+    'cursor/composer-2.5',
   ],
 };
 // google/gemini-3-pro is missing, as from pi's catalog: picking it warns.
 const imageModels: Partial<Record<AgentKind, string[]>> = {
-  pi: ['anthropic/claude-sonnet-latest', 'deepseek/deepseek-v4.1-flash', 'openai/gpt-5.5', 'chatgpt/gpt-6.2-sol', 'chatgpt/gpt-6.2-astra', 'chatgpt/gpt-5.5'],
+  pi: ['anthropic/claude-sonnet-latest', 'deepseek/deepseek-v4.1-flash', 'openai/gpt-5.5', 'chatgpt/gpt-6.2-sol', 'chatgpt/gpt-6.2-astra', 'chatgpt/gpt-5.5', 'cursor/auto-smart', 'cursor/composer-2.5'],
 };
 const efforts: Partial<Record<AgentKind, string[]>> = {
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],
@@ -151,7 +155,7 @@ const githubTokens: GitHubToken[] = [
 ];
 
 const accounts: Account[] = [
-  { id: 1, kind: 'claude', label: 'Max — personal', priority: 0, warning: true, utilization: 0.82, needsSignIn: false, createdAt: ago(60 * 24 * 20) },
+  { id: 1, kind: 'claude', label: 'Max — personal', priority: 0, warning: true, utilization: 0.82, needsSignIn: false, repos: 0, createdAt: ago(60 * 24 * 20) },
   {
     id: 2,
     kind: 'claude',
@@ -161,14 +165,18 @@ const accounts: Account[] = [
     utilization: 1,
     exhaustedTill: ahead(134),
     needsSignIn: false,
+    repos: 0,
     createdAt: ago(60 * 24 * 12),
   },
-  { id: 3, kind: 'chatgpt', label: 'Plus — personal', priority: 0, warning: false, utilization: 0, needsSignIn: false, createdAt: ago(60 * 24 * 2) },
-  { id: 4, kind: 'chatgpt', label: 'Pro — work', priority: 1, warning: false, utilization: 0, needsSignIn: true, createdAt: ago(60 * 24 * 9) },
+  { id: 3, kind: 'chatgpt', label: 'Plus — personal', priority: 0, warning: false, utilization: 0, needsSignIn: false, repos: 0, createdAt: ago(60 * 24 * 2) },
+  { id: 4, kind: 'chatgpt', label: 'Pro — work', priority: 1, warning: false, utilization: 0, needsSignIn: true, repos: 0, createdAt: ago(60 * 24 * 9) },
+  { id: 5, kind: 'cursor', label: 'Work laptop', priority: 0, warning: false, utilization: 0, needsSignIn: false, repos: 4, createdAt: ago(60 * 24) },
 ];
 
 // ChatGPT sign-ins started in mock mode: any address with the right state is accepted.
 const signIns = new Map<string, { state: string; accountId?: number }>();
+
+const PLATFORMS = Object.keys(PLATFORM_LABEL) as Platform[];
 
 const settings = {
   maxParallelRuns: 5,
@@ -182,7 +190,9 @@ const settings = {
   openrouterConfigured: true,
   piModels: null as string[] | null,
   chatgptModels: null as string[] | null,
+  cursorModels: null as string[] | null,
   skillsRepo: 's1n7ax/agent-skills',
+  platforms: PLATFORMS,
 };
 
 let preview: PreviewInfo | null = null;
@@ -896,13 +906,20 @@ function workingList(): AppState['working'] {
   });
 }
 
+/** As the server: only the models of the AI services switched on. */
+function offered(): AppState['models'] {
+  const on = (Object.keys(models) as AgentKind[]).map((k) => [k, (models[k] ?? []).filter((m) => settings.platforms.includes(platformOf(k, m)))] as const);
+  return Object.fromEntries(on.filter(([, list]) => list.length));
+}
+
 on('GET', '/api/state', (): AppState => ({
   version: 'mock',
   projects,
   accounts: [...accounts].sort((a, b) => a.priority - b.priority),
   githubTokens,
   settings,
-  models,
+  models: offered(),
+  previewUrls: [],
   efforts,
   imageModels,
   vapidPublicKey: MOCK_VAPID,
@@ -917,7 +934,7 @@ on('GET', '/api/state', (): AppState => ({
     }
     return w;
   }, {}),
-  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true, ci_failure: true, planned_wait: false },
+  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true, ci_failure: true, planned_wait: false, update_failed: true },
   system,
   working: workingList(),
 }));
@@ -1289,6 +1306,7 @@ on('POST', '/api/accounts', (_m, b) => {
     warning: false,
     utilization: 0,
     needsSignIn: false,
+    repos: 0,
     createdAt: new Date().toISOString(),
   };
   accounts.push(a);
@@ -1329,9 +1347,34 @@ on('POST', '/api/accounts/chatgpt/signin/(\\w+)', (m, b) => {
     warning: false,
     utilization: 0,
     needsSignIn: false,
+    repos: 0,
     createdAt: new Date().toISOString(),
   };
   accounts.push(a);
+  return a;
+});
+// Any key is accepted, except one that starts with "bad".
+on('POST', '/api/accounts/cursor', (_m, b) => {
+  if (String(b.key).startsWith('bad')) throw new ApiError(400, "the key was not saved: Cursor rejects it (Invalid User API Key). Copy it again, or create a new one in Cursor's dashboard.");
+  const mine = accounts.filter((x) => x.kind === 'cursor');
+  const a: Account = {
+    id: Math.max(0, ...accounts.map((x) => x.id)) + 1,
+    kind: 'cursor',
+    label: String(b.label ?? '').trim() || 'Cursor',
+    priority: Math.max(-1, ...mine.map((x) => x.priority)) + 1,
+    warning: false,
+    utilization: 0,
+    needsSignIn: false,
+    repos: -1,
+    createdAt: new Date().toISOString(),
+  };
+  accounts.push(a);
+  return a;
+});
+on('PUT', '/api/accounts/(\\d+)/key', (m) => {
+  const a = find(accounts, (x) => x.id === +m[1], 'account');
+  a.needsSignIn = false;
+  delete a.exhaustedTill;
   return a;
 });
 on('PATCH', '/api/accounts/(\\d+)', (m, b) => {
@@ -1421,6 +1464,10 @@ on('PUT', '/api/settings', (_m, b) => {
   if (b.questionLaneRuns !== undefined) {
     const n = b.questionLaneRuns;
     if (!Number.isInteger(n) || n < 0 || n > 5) throw new ApiError(400, 'questionLaneRuns must be 0 (no question lane) to 5');
+  }
+  if (b.platforms !== undefined) {
+    if (!b.platforms.length) throw new ApiError(400, 'invalid request: at least one AI service must stay on');
+    settings.platforms = PLATFORMS.filter((p) => b.platforms.includes(p));
   }
   if (b.dailyCapUsd !== undefined) settings.dailyCapUsd = b.dailyCapUsd;
   if (b.ticketCapUsd !== undefined) settings.ticketCapUsd = b.ticketCapUsd;
