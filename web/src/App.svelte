@@ -71,10 +71,7 @@
   });
 
   $effect(() => {
-    if (route.name === 'home' && app.state) {
-      if (fallback) router.go({ name: 'board', projectId: fallback.id }, true);
-      else switching = true;
-    }
+    if (route.name === 'home' && fallback) router.go({ name: 'board', projectId: fallback.id }, true);
   });
 
   onMount(() => {
@@ -133,18 +130,23 @@
     e.preventDefault();
   }
 
+  const settings = $derived({ name: 'settings', label: 'Settings', icon: 'settings', link: href({ name: 'settings' }), on: route.name === 'settings' });
+  // Without a project only two screens work: "No projects yet." and Settings.
   const nav = $derived(
     fallback
       ? [
           { name: 'board', label: 'Board', icon: 'board', link: href({ name: 'board', projectId: fallback.id }), on: route.name === 'board' || route.name === 'ticket' },
           { name: 'backlog', label: 'Backlog', icon: 'backlog', link: href({ name: 'backlog', projectId: fallback.id }), on: route.name === 'backlog' },
           { name: 'schedules', label: 'Jobs', icon: 'clock', link: href({ name: 'schedules', projectId: fallback.id }), on: route.name === 'schedules' },
-          { name: 'settings', label: 'Settings', icon: 'settings', link: href({ name: 'settings' }), on: route.name === 'settings' },
+          settings,
         ]
-      : [],
+      : app.state && !app.needsLogin
+        ? [{ name: 'projects', label: 'Projects', icon: 'folder', link: href({ name: 'home' }), on: route.name === 'home' }, settings]
+        : [],
   ) as NavItem[];
   // Phones: a floating pill with Board and the Manager's button; the rest sit behind the dots.
-  const primary = $derived(nav.filter((n) => n.name === 'board'));
+  // Without a project there are neither: both links are in the pill.
+  const primary = $derived(fallback ? nav.filter((n) => n.name === 'board') : nav);
   const secondary = $derived(nav.filter((n) => n.name !== 'board'));
   let more = $state(false);
 
@@ -217,10 +219,12 @@
     {#each primary as n (n.name)}
       <a class={{ on: n.on }} href={n.link} aria-current={n.on ? 'page' : undefined}><Icon name={n.icon} size={22} /><span>{n.label}</span></a>
     {/each}
-    <button class={{ on: managerPanel.open }} type="button" aria-expanded={managerPanel.open} onclick={() => managerPanel.set(!managerPanel.open)}
-      ><Icon name="chat" size={22} /><span>Manager</span></button>
-    <button class={['dots', { on: !!cur }]} type="button" onclick={() => (more = true)} aria-haspopup="dialog" aria-label={cur ? `More (${cur.label})` : 'More'}
-      ><Icon name={cur?.icon ?? 'more'} size={22} /></button>
+    {#if fallback}
+      <button class={{ on: managerPanel.open }} type="button" aria-expanded={managerPanel.open} onclick={() => managerPanel.set(!managerPanel.open)}
+        ><Icon name="chat" size={22} /><span>Manager</span></button>
+      <button class={['dots', { on: !!cur }]} type="button" onclick={() => (more = true)} aria-haspopup="dialog" aria-label={cur ? `More (${cur.label})` : 'More'}
+        ><Icon name={cur?.icon ?? 'more'} size={22} /></button>
+    {/if}
   </nav>
 {/if}
 <MoreSheet bind:open={more} items={secondary} />

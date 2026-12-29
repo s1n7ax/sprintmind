@@ -29,6 +29,88 @@ test('the API refuses calls without the login token', async ({ request }) => {
   expect((await request.get('/healthz')).status()).toBe(200);
 });
 
+// Runs before the test below adds the projects the others use, and leaves none behind.
+test('with no projects, the navigation reaches Settings and the first screen', async ({ page, request }) => {
+  const phone = page.viewportSize()!;
+  const desktop = { width: 1200, height: 800 };
+  // Only the navigation of the width on screen is in the accessibility tree.
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  const manager = page.getByRole('button', { name: 'Manager' });
+  const empty = page.getByText('No projects yet.');
+  /** The navigation holds only Projects and Settings, and both work. */
+  const reachesBoth = async () => {
+    await expect(nav.locator(':scope > *')).toHaveText(['Projects', 'Settings']);
+    await expect(manager).toHaveCount(0);
+    await nav.getByRole('link', { name: 'Settings' }).click();
+    await expect(page.getByRole('heading', { name: 'GitHub tokens' })).toBeVisible();
+    await expect(nav.locator('[aria-current=page]')).toHaveText(['Settings']);
+    await nav.getByRole('link', { name: 'Projects' }).click();
+    await expect(empty).toBeVisible();
+    await expect(nav.locator('[aria-current=page]')).toHaveText(['Projects']);
+    await expect(page.getByRole('dialog')).toHaveCount(0); // the Projects sheet stays closed
+  };
+  const atBothWidths = async (check: () => Promise<void>) => {
+    for (const size of [desktop, phone]) {
+      await page.setViewportSize(size);
+      await check();
+    }
+  };
+  const hidden = () => expect(page.locator('nav[aria-label=Main] > *')).toHaveCount(0);
+
+  // No navigation while signing in, loading, or without the server.
+  await page.goto('/');
+  await expect(page.getByLabel('Login token')).toBeVisible();
+  await hidden();
+  await page.goto(`/#/login?token=${token}`);
+  await expect(empty).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/state', async (route) => {
+    await held;
+    await route.abort();
+  });
+  await page.reload();
+  await expect(page.getByText('Loading…')).toBeVisible();
+  await hidden();
+  answer();
+  await expect(page.getByText(/Could not reach the server/)).toBeVisible();
+  await hidden();
+  await page.unroute('**/api/state');
+
+  // With the working GitHub token of the server, then without any.
+  await page.reload();
+  await atBothWidths(reachesBoth);
+  const state = await (await request.get('/api/state', { headers })).json();
+  await page.route('**/api/state', (route) => route.fulfill({ json: { ...state, githubTokens: [] } }));
+  await page.route('**/api/github/tokens', (route) => route.fulfill({ json: [] }));
+  await page.reload();
+  await atBothWidths(reachesBoth);
+  await page.unrouteAll();
+  await page.reload();
+
+  // The first project brings the usual navigation, and deleting it takes that away again, both without a reload.
+  await page.evaluate(() => Object.assign(window, { sameLoad: true }));
+  await page.getByRole('main').getByRole('button', { name: 'Add project' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Projects' });
+  await sheet.getByRole('radio', { name: 'other' }).check();
+  await sheet.getByRole('button', { name: 'Add project' }).click();
+  await expect(page).toHaveURL(/#\/p\/\d+\/board$/);
+  await expect(nav.locator(':scope > *')).toHaveText(['Board', 'Manager', '']);
+  await expect(nav.getByRole('button', { name: 'More' })).toBeVisible();
+  await page.setViewportSize(desktop);
+  await expect(nav.getByRole('link')).toHaveText(['Board', 'Backlog', 'Jobs', 'Settings']);
+  await expect(manager).toBeVisible();
+  await page.goto('/#/settings/project');
+  await page.getByRole('button', { name: 'Delete project' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete other?' });
+  await confirm.getByRole('textbox').fill('other');
+  await confirm.getByRole('button', { name: 'Delete project' }).click();
+  await expect(empty).toBeVisible();
+  await atBothWidths(reachesBoth);
+  expect(await page.evaluate(() => 'sameLoad' in window)).toBe(true);
+  expect(await (await request.get('/api/projects', { headers })).json()).toEqual([]);
+});
+
 test('a ticket goes from idea to merged', async ({ page, request }) => {
   // Sign in: first the token screen, then a wrong and the right token.
   await page.goto('/');
@@ -36,14 +118,12 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('wrong login token')).toBeVisible();
   await page.goto(`/#/login?token=${token}`);
-  await expect(page.getByRole('dialog', { name: 'Projects' })).toBeVisible();
+  await expect(page.getByText('No projects yet.')).toBeVisible();
   expect(page.url()).not.toContain(token); // the pairing token leaves the address bar
 
   // GitHub tokens: the githubTokenFile token (owner e2e) was imported on
   // start; a token GitHub rejects is refused; an organization's token is
   // added from Settings and shows its owner, repositories and expiry.
-  // With no projects the Projects sheet opens on its own; close it first.
-  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Close' }).click();
   await page.goto('/#/settings');
   const tokens = page.locator('section').filter({ has: page.getByRole('heading', { name: 'GitHub tokens' }) });
   await expect(tokens.getByText('githubTokenFile')).toBeVisible();
@@ -103,7 +183,7 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   // owner; each uses its own owner's token.
   await page.goto('/');
   const sheet = page.getByRole('dialog', { name: 'Projects' });
-  await sheet.getByRole('button', { name: 'Add project' }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Add project' }).click();
   await expect(sheet.getByText('e2eorg', { exact: true })).toBeVisible();
   await expect(sheet.getByRole('radio', { name: 'other' })).toBeVisible();
   await sheet.getByPlaceholder('Filter repositories').fill('ap');
