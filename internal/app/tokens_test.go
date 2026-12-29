@@ -46,6 +46,28 @@ type fakeGH struct {
 	// the new name of each renamed repository.
 	only    map[string]string
 	renamed map[string]string
+	// private repositories, and the public ones of other owners that a token
+	// also lists and reaches ("owner/name").
+	private map[string]bool
+	public  map[string][]string
+	// deny holds the permissions a token lacks: checks, actions, statuses or
+	// issues.
+	deny map[string][]string
+}
+
+// permission is the permission a call under a repository needs.
+func permission(path string) string {
+	switch {
+	case strings.HasPrefix(path, "actions/"):
+		return "actions"
+	case strings.Contains(path, "check-runs"):
+		return "checks"
+	case strings.HasSuffix(path, "/status"):
+		return "statuses"
+	case strings.HasPrefix(path, "issues"):
+		return "issues"
+	}
+	return ""
 }
 
 func newFakeGH(t *testing.T) *fakeGH {
@@ -55,7 +77,8 @@ func newFakeGH(t *testing.T) *fakeGH {
 	}
 	f := &fakeGH{t: t, root: t.TempDir(), owners: map[string]string{}, repos: map[string][]string{}, expiry: map[string]string{},
 		logins: map[string]string{}, creators: map[string]bool{}, selected: map[string]bool{},
-		only: map[string]string{}, renamed: map[string]string{}}
+		only: map[string]string{}, renamed: map[string]string{},
+		private: map[string]bool{}, public: map[string][]string{}, deny: map[string][]string{}}
 	gitBin, _ := exec.LookPath("git")
 	backend := &cgi.Handler{Path: gitBin, Args: []string{"http-backend"}, Root: "/git",
 		Env: []string{"GIT_PROJECT_ROOT=" + f.root, "GIT_HTTP_EXPORT_ALL=1"}}
@@ -93,8 +116,11 @@ func newFakeGH(t *testing.T) *fakeGH {
 			out := []map[string]any{}
 			for _, name := range f.repos[owner] {
 				if o := f.only[tok]; o == "" || o == owner+"/"+name {
-					out = append(out, map[string]any{"full_name": owner + "/" + name})
+					out = append(out, map[string]any{"full_name": owner + "/" + name, "private": f.private[owner+"/"+name]})
 				}
+			}
+			for _, name := range f.public[tok] {
+				out = append(out, map[string]any{"full_name": name})
 			}
 			f.record(tok, "list")
 			_ = json.NewEncoder(w).Encode(out)
@@ -104,6 +130,17 @@ func newFakeGH(t *testing.T) *fakeGH {
 		if len(parts) < 2 || !f.allowed(w, tok, parts[0]+"/"+parts[1], r.Method+" "+path) || f.redirected(w, r, parts[0]+"/"+parts[1]) {
 			return
 		}
+		if len(parts) == 3 {
+			f.mu.Lock()
+			denied := slices.Contains(f.deny[tok], permission(parts[2]))
+			f.mu.Unlock()
+			if denied {
+				w.Header().Set("X-Accepted-GitHub-Permissions", permission(parts[2])+"=read")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = io.WriteString(w, `{"message":"Resource not accessible by personal access token"}`)
+				return
+			}
+		}
 		switch {
 		case len(parts) == 2:
 			_ = json.NewEncoder(w).Encode(map[string]any{"full_name": parts[0] + "/" + parts[1], "default_branch": "main"})
@@ -112,6 +149,18 @@ func newFakeGH(t *testing.T) *fakeGH {
 			_, _ = io.WriteString(w, `{"number": 7}`)
 		case r.Method == http.MethodPatch && (strings.HasPrefix(parts[2], "issues/") || strings.HasPrefix(parts[2], "pulls/")):
 			_, _ = io.WriteString(w, `{"number": 7, "state": "closed"}`)
+		case parts[2] == "pulls":
+			_, _ = fmt.Fprintf(w, `[{"number": 7, "state": "open", "updated_at": %q, "head": {"ref": "ra/7", "sha": "abc"}}]`, time.Now().UTC().Format(time.RFC3339))
+		case parts[2] == "pulls/7":
+			_, _ = io.WriteString(w, `{"number": 7, "state": "open", "head": {"ref": "ra/7", "sha": "abc"}}`)
+		case parts[2] == "commits/abc/check-runs":
+			_, _ = io.WriteString(w, `{"check_runs": [{"id": 5, "name": "test", "status": "completed", "conclusion": "success"}]}`)
+		case parts[2] == "commits/abc/status":
+			_, _ = io.WriteString(w, `{"statuses": []}`)
+		case parts[2] == "actions/runs":
+			_, _ = io.WriteString(w, `{"workflow_runs": [{"id": 1, "name": "ci", "status": "completed", "conclusion": "success"}]}`)
+		case parts[2] == "actions/runs/1/jobs":
+			_, _ = io.WriteString(w, `{"jobs": [{"id": 5, "name": "test", "status": "completed", "conclusion": "success"}]}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"message":"Not Found"}`)
@@ -204,7 +253,10 @@ func (f *fakeGH) allowed(w http.ResponseWriter, tok, repo, what string) bool {
 	}
 	only := f.only[tok]
 	f.mu.Unlock()
-	if !strings.EqualFold(ownerOf(repo), owner) || (only != "" && only != repo) {
+	f.mu.Lock()
+	public := slices.Contains(f.public[tok], repo)
+	f.mu.Unlock()
+	if !public && !strings.EqualFold(ownerOf(repo), owner) || (only != "" && only != repo) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = io.WriteString(w, `{"message":"Not Found"}`)
 		return false

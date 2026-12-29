@@ -120,7 +120,10 @@ func (t *Tokens) candidates(ctx context.Context, repo string) ([]domain.GitHubTo
 }
 
 // Do runs f with the GitHub client of the token that reaches repo. A token
-// GitHub rejects is marked not working and the next candidate is tried.
+// GitHub rejects is marked not working and the next candidate is tried. So is
+// the next one when a token lacks a permission: GitHub changed nothing, so f
+// is safe to repeat. When no token has it, the error is an
+// *orchestrator.MissingPermissionError.
 func (t *Tokens) Do(ctx context.Context, repo string, f func(*GitHub) error) error {
 	cands, err := t.candidates(ctx, repo)
 	if err != nil {
@@ -144,7 +147,8 @@ func (t *Tokens) Do(ctx context.Context, repo string, f func(*GitHub) error) err
 	if len(cands) == 0 {
 		return &NoTokenError{Owner: ownerOf(repo)}
 	}
-	var last error
+	var last, denied error
+	var lacking []string // what each token that lacks a permission lacks
 	for _, tok := range cands {
 		secret, err := t.St.GitHubTokenSecret(ctx, tok.ID)
 		if errors.Is(err, store.ErrNotFound) {
@@ -154,6 +158,13 @@ func (t *Tokens) Do(ctx context.Context, repo string, f func(*GitHub) error) err
 			return err
 		}
 		err = f(t.client(secret))
+		if github.LacksPermission(err) {
+			lacking, denied = append(lacking, lacks(tok, err)), err
+			continue
+		}
+		if denied != nil && errors.Is(err, github.ErrNotFound) {
+			continue // this token does not reach repo; the one before does
+		}
 		if !github.IsUnauthorized(err) {
 			if err == nil && tok.Broken {
 				t.markWorking(ctx, tok.ID)
@@ -163,10 +174,22 @@ func (t *Tokens) Do(ctx context.Context, repo string, f func(*GitHub) error) err
 		t.markBroken(ctx, tok.ID, err)
 		last = err
 	}
+	if denied != nil {
+		return &orchestrator.MissingPermissionError{Err: denied, Message: fmt.Sprintf(
+			"%s. Change it on GitHub: %s. GitHub says: %s", strings.Join(lacking, "; "), tokenSettingsURL, reason(denied))}
+	}
 	if last == nil {
 		return &NoTokenError{Owner: ownerOf(repo)}
 	}
 	return fmt.Errorf("GitHub rejects every token that reaches %s — add a new one in Settings: %w", ownerOf(repo), last)
+}
+
+// lacks says which permission GitHub refused tok for.
+func lacks(tok domain.GitHubToken, err error) string {
+	if p := github.MissingPermission(err); p != "" {
+		return tokenName(tok) + " lacks the permission " + p
+	}
+	return tokenName(tok) + " lacks a permission"
 }
 
 // missRefresh reports whether a miss may refresh the token lists now.
@@ -232,8 +255,7 @@ func (t *Tokens) notify(ctx context.Context, tok domain.GitHubToken, title, body
 	}
 }
 
-// mainOwner is the owner most of repos belong to (a fine-grained token has
-// exactly one).
+// mainOwner is the owner most of repos belong to.
 func mainOwner(repos []string) string {
 	n := map[string]int{}
 	best := ""
@@ -262,15 +284,34 @@ func (t *Tokens) refresh(ctx context.Context, tok domain.GitHubToken) (domain.Gi
 	if err != nil {
 		return tok, err
 	}
-	t.record(&tok, info)
+	t.record(&tok, secret, info)
 	t.warnExpiry(ctx, &tok)
 	return tok, t.St.UpdateGitHubToken(ctx, tok)
 }
 
-// record copies what GitHub said into tok, marking it working.
-func (t *Tokens) record(tok *domain.GitHubToken, info github.TokenInfo) {
+// tokenRepos returns the owner of the token secret and the repositories it is
+// for. A fine-grained token has one owner, but GitHub also lists public
+// repositories of others for it; private ones are listed only when granted,
+// so they tell the owner.
+func tokenRepos(secret string, info github.TokenInfo) (owner string, repos []string) {
+	if !github.FineGrained(secret) || len(info.Private) == 0 {
+		return mainOwner(info.Repos), info.Repos
+	}
+	owner = mainOwner(info.Private)
+	for _, r := range info.Repos {
+		if strings.EqualFold(ownerOf(r), owner) {
+			repos = append(repos, r)
+		}
+	}
+	return owner, repos
+}
+
+// record copies what GitHub said about the token secret into tok, marking it
+// working.
+func (t *Tokens) record(tok *domain.GitHubToken, secret string, info github.TokenInfo) {
 	now := t.now()
-	tok.Repos, tok.Owner, tok.ExpiresAt = info.Repos, mainOwner(info.Repos), info.ExpiresAt
+	tok.Owner, tok.Repos = tokenRepos(secret, info)
+	tok.ExpiresAt = info.ExpiresAt
 	tok.Broken, tok.Error, tok.CheckedAt = false, "", &now
 	if tok.Repos == nil {
 		tok.Repos = []string{}
@@ -376,7 +417,7 @@ func (t *Tokens) Add(ctx context.Context, label, secret string) (domain.GitHubTo
 		return domain.GitHubToken{}, fmt.Errorf("%w: the token reaches no repositories; give it access to them on GitHub", orchestrator.ErrInvalid)
 	}
 	tok := domain.GitHubToken{Label: label}
-	t.record(&tok, info)
+	t.record(&tok, secret, info)
 	if tok.Label == "" {
 		tok.Label = tok.Owner
 	}
@@ -557,9 +598,21 @@ func (t *Tokens) MergePull(ctx context.Context, repo string, number int, method,
 	return t.Do(ctx, repo, func(g *GitHub) error { return g.MergePull(ctx, repo, number, method, headSHA) })
 }
 
-// ListPulls implements orchestrator.GitHub.
+// ListPulls implements orchestrator.GitHub. When no token may read CI, the
+// PRs are still listed.
 func (t *Tokens) ListPulls(ctx context.Context, repo string) (ps []orchestrator.PullState, err error) {
-	err = t.Do(ctx, repo, func(g *GitHub) (err error) { ps, err = g.ListPulls(ctx, repo); return })
+	err = t.Do(ctx, repo, func(g *GitHub) error {
+		got, err := g.ListPulls(ctx, repo)
+		if got != nil {
+			ps = got
+		}
+		return err
+	})
+	var missing *orchestrator.MissingPermissionError
+	if ps != nil && errors.As(err, &missing) {
+		t.Log.Warn("list PRs without their CI", "repo", repo, "err", err)
+		err = nil
+	}
 	return
 }
 
