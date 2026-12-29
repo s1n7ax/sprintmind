@@ -598,8 +598,8 @@ func (t *Tokens) MergePull(ctx context.Context, repo string, number int, method,
 	return t.Do(ctx, repo, func(g *GitHub) error { return g.MergePull(ctx, repo, number, method, headSHA) })
 }
 
-// ListPulls implements orchestrator.GitHub. When no token may read CI, the
-// PRs are still listed.
+// ListPulls implements orchestrator.GitHub. When one token lists the PRs but
+// none reads their CI, the list is still returned.
 func (t *Tokens) ListPulls(ctx context.Context, repo string) (ps []orchestrator.PullState, err error) {
 	err = t.Do(ctx, repo, func(g *GitHub) error {
 		got, err := g.ListPulls(ctx, repo)
@@ -608,8 +608,7 @@ func (t *Tokens) ListPulls(ctx context.Context, repo string) (ps []orchestrator.
 		}
 		return err
 	})
-	var missing *orchestrator.MissingPermissionError
-	if ps != nil && errors.As(err, &missing) {
+	if ps != nil && err != nil {
 		t.Log.Warn("list PRs without their CI", "repo", repo, "err", err)
 		err = nil
 	}
