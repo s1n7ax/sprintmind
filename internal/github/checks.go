@@ -118,10 +118,7 @@ func (c *Client) checkRuns(ctx context.Context, repo, sha string) ([]Check, erro
 			return nil, fmt.Errorf("check runs of %s@%s: %w", repo, sha, err)
 		}
 		for _, r := range page.CheckRuns {
-			out = append(out, Check{
-				Name: r.Name, Status: r.Status, Conclusion: r.Conclusion,
-				URL: r.HTMLURL, CheckRunID: r.ID, State: runState(r.Status, r.Conclusion),
-			})
+			out = append(out, newCheck(r.ID, r.Name, r.Status, r.Conclusion, r.HTMLURL))
 		}
 		path = next
 	}
@@ -132,7 +129,7 @@ func (c *Client) checkRuns(ctx context.Context, repo, sha string) ([]Check, erro
 // workflow runs; a job's id is its check run id. A workflow run is a check
 // itself while its jobs do not tell its state: it has none (it is queued,
 // waits for an approval, or could not start), or it goes on after the jobs
-// so far (a job that needs others is listed only once they are done).
+// so far (one that needs others may not be listed yet).
 func (c *Client) actionsChecks(ctx context.Context, repo, sha string) ([]Check, error) {
 	runs, err := c.commitRuns(ctx, repo, sha)
 	if err != nil {
@@ -146,10 +143,7 @@ func (c *Client) actionsChecks(ctx context.Context, repo, sha string) ([]Check, 
 		}
 		pending := false
 		for _, j := range jobs {
-			ch := Check{
-				Name: j.Name, Status: j.Status, Conclusion: j.Conclusion,
-				URL: j.HTMLURL, CheckRunID: j.ID, State: runState(j.Status, j.Conclusion),
-			}
+			ch := newCheck(j.ID, j.Name, j.Status, j.Conclusion, j.HTMLURL)
 			pending = pending || ch.State == CheckPending
 			out = append(out, ch)
 		}
@@ -164,9 +158,14 @@ func (c *Client) actionsChecks(ctx context.Context, repo, sha string) ([]Check, 
 // for a person, so it is pending, not failed.
 func runCheck(r WorkflowRun) Check {
 	if r.Conclusion == "action_required" {
-		r.Status, r.Conclusion = "waiting", ""
+		return newCheck(0, r.Name, "waiting", "", r.HTMLURL)
 	}
-	return Check{Name: r.Name, Status: r.Status, Conclusion: r.Conclusion, URL: r.HTMLURL, State: runState(r.Status, r.Conclusion)}
+	return newCheck(0, r.Name, r.Status, r.Conclusion, r.HTMLURL)
+}
+
+// newCheck is a check run, a job or (with id 0) a workflow run as a Check.
+func newCheck(id int64, name, status, conclusion, url string) Check {
+	return Check{Name: name, Status: status, Conclusion: conclusion, URL: url, CheckRunID: id, State: runState(status, conclusion)}
 }
 
 func runState(status, conclusion string) CheckState {
