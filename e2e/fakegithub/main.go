@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -79,6 +80,9 @@ type repo struct {
 	Comments []*comment       `json:"comments"`
 	CI       string           `json:"ci"` // conclusion given to every head: success | failure | pending
 	Merges   []map[string]any `json:"merges"`
+	// Deny holds the permissions every token lacks on the repo: checks (as a
+	// fine-grained token on a private repo), actions or statuses.
+	Deny []string `json:"deny"`
 	// Tokens counts the calls (REST and git) each token made to the repo.
 	Tokens map[string]int `json:"tokens"`
 	next   int
@@ -224,7 +228,10 @@ func (s *server) state(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *server) setCI(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Repo, Conclusion string }
+	var in struct {
+		Repo, Conclusion string
+		Deny             []string
+	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -236,7 +243,7 @@ func (s *server) setCI(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	rp.CI = in.Conclusion
+	rp.CI, rp.Deny = in.Conclusion, in.Deny
 	writeJSON(w, http.StatusOK, rp)
 }
 
@@ -388,6 +395,19 @@ func (s *server) createRepo(w http.ResponseWriter, r *http.Request, token, path 
 		"description": in.Description, "html_url": "https://github.com/" + name})
 }
 
+// ciPermission is the permission a repository path needs to read CI, or "".
+func ciPermission(rest []string) string {
+	switch {
+	case len(rest) > 0 && rest[0] == "actions":
+		return "actions"
+	case len(rest) > 0 && rest[0] == "check-runs", len(rest) == 3 && rest[0] == "commits" && rest[2] == "check-runs":
+		return "checks"
+	case len(rest) == 3 && rest[0] == "commits" && rest[2] == "status":
+		return "statuses"
+	}
+	return ""
+}
+
 // api serves /api/repos/{owner}/{name}/..., /api/user, /api/user/repos,
 // the create-repository endpoints and /api/graphql.
 func (s *server) api(w http.ResponseWriter, r *http.Request) {
@@ -450,6 +470,21 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		return n
 	}
 	url := func(kind string, n int) string { return fmt.Sprintf("https://github.com/%s/%s/%d", name, kind, n) }
+
+	if p := ciPermission(rest); p != "" && slices.Contains(rp.Deny, p) {
+		w.Header().Set("X-Accepted-GitHub-Permissions", p+"=read")
+		writeJSON(w, http.StatusForbidden, map[string]string{"message": "Resource not accessible by personal access token"})
+		return
+	}
+	// The one CI job of every head, also as a check run.
+	job := func(id int64) map[string]any {
+		status, conclusion := "completed", rp.CI
+		if rp.CI == "pending" {
+			status, conclusion = "in_progress", ""
+		}
+		return map[string]any{"id": id, "name": "ci", "status": status, "conclusion": conclusion,
+			"html_url": "https://github.com/" + name + "/actions"}
+	}
 
 	switch {
 	case len(rest) == 0 && r.Method == http.MethodGet:
@@ -597,15 +632,15 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"sha": p.Head.SHA, "merged": true, "message": "merged"})
 
 	case len(rest) == 3 && rest[0] == "commits" && strings.HasPrefix(rest[2], "check-runs"):
-		status, conclusion := "completed", rp.CI
-		if rp.CI == "pending" {
-			status, conclusion = "in_progress", ""
-		}
-		id := int64(len(rest[1]))
-		writeJSON(w, http.StatusOK, map[string]any{"total_count": 1, "check_runs": []map[string]any{{
-			"id": id, "name": "ci", "status": status, "conclusion": conclusion,
-			"html_url": "https://github.com/" + name + "/actions", "output": map[string]string{"title": "ci", "summary": "fake CI " + rp.CI},
-		}}})
+		check := job(int64(len(rest[1])))
+		check["output"] = map[string]string{"title": "ci", "summary": "fake CI " + rp.CI}
+		writeJSON(w, http.StatusOK, map[string]any{"total_count": 1, "check_runs": []map[string]any{check}})
+	case len(rest) == 2 && rest[0] == "actions" && rest[1] == "runs":
+		writeJSON(w, http.StatusOK, map[string]any{"total_count": 1, "workflow_runs": []map[string]any{job(1)}})
+	case len(rest) == 4 && rest[0] == "actions" && rest[1] == "runs" && rest[3] == "jobs":
+		writeJSON(w, http.StatusOK, map[string]any{"total_count": 1, "jobs": []map[string]any{job(40)}})
+	case len(rest) == 4 && rest[0] == "actions" && rest[1] == "jobs" && rest[3] == "logs":
+		_, _ = fmt.Fprintln(w, "FAIL: TestSomething")
 	case len(rest) == 3 && rest[0] == "commits" && rest[2] == "status":
 		writeJSON(w, http.StatusOK, map[string]any{"state": "success", "statuses": []any{}})
 	case len(rest) == 2 && rest[0] == "check-runs":
