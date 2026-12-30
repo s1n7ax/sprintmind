@@ -2,7 +2,6 @@ package sandbox
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -65,11 +64,8 @@ func (c Config) Check(ctx context.Context, argv []string) error {
 		return nil
 	}
 	said := strings.TrimSpace(string(out))
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		if blocked := Blocked(said); blocked != nil {
-			return blocked
-		}
+	if blocked := Blocked(said); blocked != nil {
+		return blocked
 	}
 	return fmt.Errorf("sandbox: the check failed: %w: %s", err, said)
 }

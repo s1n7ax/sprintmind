@@ -127,13 +127,13 @@ Every agent runs in a sandbox of its own inside the container ([ADR 0003](adr/00
 
 ## When the sandbox cannot start
 
-Ubuntu 24.04 and later let a program create a user namespace, which every sandbox needs, only when Ubuntu has an AppArmor profile that allows it. On a Mac, this is about the Linux that Docker runs in:
+Ubuntu 24.04 and later let a program create a user namespace, which every sandbox needs, only when Ubuntu has an AppArmor profile that allows it. What counts is the Linux that Docker runs on:
 
-| Docker runs on                          | Its Linux    |
-| --------------------------------------- | ------------ |
-| Colima                                  | Ubuntu 24.04 |
-| Lima, with the `docker-rootful` template | Ubuntu 26.04 |
-| A Linux computer with Ubuntu            | that Ubuntu  |
+| Where Docker runs                                 | Its Linux    |
+| ------------------------------------------------- | ------------ |
+| Colima, on a Mac                                  | Ubuntu 24.04 |
+| Lima with the `docker-rootful` template, on a Mac | Ubuntu 26.04 |
+| A Linux computer with Ubuntu                      | that Ubuntu  |
 
 The app gets around this by itself: where its sandbox does not start, it starts under the profile that Ubuntu has for Podman. It changes no setting of your computer or of Docker's Linux.
 
