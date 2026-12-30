@@ -776,6 +776,10 @@
 {/if}
 
 <style>
+  /* Keeps the scrollbar's space free on short tabs too, so changing tabs moves nothing sideways. */
+  :global(:root:has(.page.settings)) {
+    scrollbar-gutter: stable;
+  }
   .tabs {
     display: flex;
     gap: 0;
