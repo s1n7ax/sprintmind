@@ -45,10 +45,16 @@ let
         ${etc}
       '';
       config = {
-        Env = [ "PATH=${lib.makeBinPath packages}" ];
+        Env = [
+          "PATH=${lib.makeBinPath packages}"
+          "SSL_CERT_FILE=${certificates}"
+          "NIX_SSL_CERT_FILE=${certificates}"
+        ];
       }
       // config;
     };
+  # What the image nixos/nix sets. Agents' sandboxes do not have this file.
+  certificates = "/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt";
   accounts = ''
     echo 'root:x:0:0::/root:/bin/sh' > passwd
     echo 'root:x:0:' > group
@@ -186,6 +192,12 @@ pkgs.testers.runNixOSTest {
         for caps in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"):
             assert int(status[caps], 16) == 0, f"{caps} {status[caps]}"
         assert status["NoNewPrivs"] == "1"
+
+    with subtest("agents find the public certificates"):
+        environ = server.succeed(inside("sh -c 'cat /proc/$(cat /run/sprintmind/app.pid)/environ'", "-u sprintmind")).split("\0")
+        files = [v.split("=", 1)[1] for v in environ if v.startswith(("SSL_CERT_FILE=", "NIX_SSL_CERT_FILE="))]
+        assert len(files) == 2 and all(f.startswith("/nix/store/") for f in files), files
+        server.succeed(*(f"test -s {f}" for f in files))
 
     with subtest("an agent's sandbox works in the container, with a browser in it"):
         server.succeed(inside("${

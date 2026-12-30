@@ -98,7 +98,10 @@ let
       ' ${config} >"$config"
 
       export HOME=${dataDir}
+      # Agents get both. The image sets NIX_SSL_CERT_FILE, which wins over
+      # SSL_CERT_FILE, to a path that does not exist in their sandbox.
       export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
+      export NIX_SSL_CERT_FILE=$SSL_CERT_FILE
       cd ${dataDir}
       umask 0027
       as_app=(setpriv --reuid sprintmind --regid sprintmind --init-groups --no-new-privs
