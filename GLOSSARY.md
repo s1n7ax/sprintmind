@@ -319,6 +319,10 @@ _Avoid_: Mac server, desktop app, local mode, work version, container (when mean
 The switch, off at first, that lets other devices on the local network open a local server over HTTPS.
 _Avoid_: LAN mode, remote access
 
+**Server load**:
+How much of the server's CPU, memory (RAM) and disk is in use, each as a share of the whole; the header shows it as three bars, which open the numbers and the last hour as graphs.
+_Avoid_: system stats, resource usage, GPU (the app does not read one), monitoring
+
 **App version**:
 One build of the app and its server setup that a deploy installed on the server; the server can be rolled back only to an app version it still keeps.
 _Avoid_: generation (Nix's word for it), release, build, deployment
