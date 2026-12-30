@@ -13,6 +13,7 @@ import (
 
 	"github.com/s1n7ax/sprintmind/internal/agent"
 	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/sandbox"
 )
 
 func start(t *testing.T, mode string, mutate func(*agent.Spec)) (agent.Session, string) {
@@ -271,5 +272,33 @@ func TestArgsWithAllowedTools(t *testing.T) {
 	}
 	if slices.Contains(args, "--dangerously-skip-permissions") {
 		t.Error("--dangerously-skip-permissions passed with an allowed-tools list")
+	}
+}
+
+// A sandbox the kernel refuses ends the run in one error that says what to
+// do, however early bubblewrap exits.
+func TestSandboxBlocked(t *testing.T) {
+	for range 20 {
+		s, _ := start(t, "blocked", nil)
+		evs, done := collect(t, s)
+		var blocked *sandbox.BlockedError
+		if !errors.As(done.Err, &blocked) || !strings.Contains(done.Err.Error(), "sysctl -w") {
+			t.Fatalf("err = %v", done.Err)
+		}
+		if got := logs(evs, domain.EventError); len(got) != 0 {
+			t.Fatalf("errors before the end = %q", got)
+		}
+	}
+}
+
+// The same line from an agent that ran is the agent's own.
+func TestSandboxBlockedLookalike(t *testing.T) {
+	s, _ := start(t, "blocked-lookalike", nil)
+	evs, done := collect(t, s)
+	if done.Err == nil || !strings.Contains(done.Err.Error(), "without a result") {
+		t.Fatalf("err = %v", done.Err)
+	}
+	if got := logs(evs, domain.EventError); !slices.Equal(got, []string{"bwrap: setting up uid map: Permission denied"}) {
+		t.Errorf("stderr = %q", got)
 	}
 }

@@ -78,14 +78,14 @@ func (r Runner) Start(ctx context.Context, spec agent.Spec) (agent.Session, erro
 		return nil, errors.New("pi: this server has no Cursor extension (piCursorExtension)")
 	}
 	s := &session{em: proc.NewEmitter(), parser: parser{platform: platform}}
-	lim := proc.NewLimiter(20, 2)
+	s.stderr = proc.NewStderr(s.em)
 	p, err := proc.Start(proc.Options{
 		Argv:           append([]string{bin}, r.Args(spec)...),
 		Env:            Env(spec),
 		Dir:            spec.Workdir,
 		Wrap:           spec.Wrap,
 		OnStdout:       s.onLine,
-		OnStderr:       proc.StderrSink(s.em, lim),
+		OnStderr:       s.stderr.Line,
 		InterruptAfter: r.InterruptAfter,
 		KillAfter:      r.KillAfter,
 	})
@@ -93,13 +93,17 @@ func (r Runner) Start(ctx context.Context, spec agent.Spec) (agent.Session, erro
 		return nil, fmt.Errorf("pi: %w", err)
 	}
 	s.proc = p
-	go s.finish(ctx, lim)
+	go s.finish(ctx)
 	err = p.WriteJSON(map[string]string{"id": promptID, "type": "prompt", "message": spec.Prompt})
 	if err == nil {
 		err = p.WriteJSON(map[string]string{"id": stateID, "type": "get_state"})
 	}
 	if err != nil {
-		_ = s.Stop()
+		p.Shutdown()
+		<-p.Done()
+		if s.stderr.Blocked() != nil {
+			return s, nil // the run ends with that reason
+		}
 		return nil, fmt.Errorf("pi: send prompt: %w", err)
 	}
 	return s, nil
@@ -107,8 +111,9 @@ func (r Runner) Start(ctx context.Context, spec agent.Spec) (agent.Session, erro
 
 // session is one running pi process.
 type session struct {
-	proc *proc.Process
-	em   *proc.Emitter
+	proc   *proc.Process
+	em     *proc.Emitter
+	stderr *proc.Stderr
 
 	mu           sync.Mutex
 	parser       parser
@@ -124,6 +129,7 @@ func (s *session) Events() <-chan agent.Event { return s.em.C() }
 func (s *session) PID() int { return s.proc.PID() }
 
 func (s *session) onLine(line []byte) {
+	s.stderr.Ran()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	evs, out, err := s.parser.handle(line)
@@ -160,14 +166,15 @@ func (s *session) end(ev agent.Event) {
 	s.proc.Shutdown()
 }
 
-func (s *session) finish(ctx context.Context, lim *proc.Limiter) {
+func (s *session) finish(ctx context.Context) {
 	select {
 	case <-s.proc.Done():
 	case <-ctx.Done():
 		_ = s.Stop()
 		<-s.proc.Done()
 	}
-	proc.LogDropped(s.em, lim)
+	s.stderr.LogDropped()
+	blocked := s.stderr.Blocked()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -175,6 +182,8 @@ func (s *session) finish(ctx context.Context, lim *proc.Limiter) {
 		s.em.Finish(*s.final)
 	case s.stopped:
 		s.em.Finish(agent.Event{Err: agent.ErrStopped})
+	case blocked != nil:
+		s.em.Finish(agent.Event{Err: blocked})
 	default:
 		err := s.proc.Err()
 		if err == nil {

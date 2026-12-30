@@ -14,6 +14,7 @@ import (
 
 	"github.com/s1n7ax/sprintmind/internal/agent"
 	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/sandbox"
 )
 
 func start(t *testing.T, mode string) (agent.Session, string) {
@@ -266,5 +267,21 @@ func TestInterruptThenSend(t *testing.T) {
 	}
 	if err := s.Interrupt(ctx); !errors.Is(err, agent.ErrEnded) {
 		t.Errorf("Interrupt after end = %v", err)
+	}
+}
+
+// A sandbox the kernel refuses ends the run in one error that says what to
+// do, however early bubblewrap exits.
+func TestSandboxBlocked(t *testing.T) {
+	for range 20 {
+		s, _ := start(t, "blocked")
+		evs, done := collect(t, s)
+		var blocked *sandbox.BlockedError
+		if !errors.As(done.Err, &blocked) || !strings.Contains(done.Err.Error(), "sysctl -w") {
+			t.Fatalf("err = %v", done.Err)
+		}
+		if got := logs(evs, domain.EventError); len(got) != 0 {
+			t.Fatalf("errors before the end = %q", got)
+		}
 	}
 }

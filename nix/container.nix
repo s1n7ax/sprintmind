@@ -74,7 +74,15 @@ let
     sandbox = false
   '';
 
-  # Starts the app as its own user, without any capability.
+  # Runs a command under the AppArmor profile that Ubuntu has for Podman. Ubuntu
+  # 24.04 and later let a program start a sandbox only under a profile that
+  # allows it; this one does, and it restricts nothing (ADR 0024).
+  underPodmanProfile = pkgs.writeShellScript "under-podman-profile" ''
+    echo "exec podman" >/proc/self/attr/apparmor/exec && exec "$@"
+  '';
+
+  # Starts the app as its own user, without any capability. Where no agent's
+  # sandbox starts that way, it tries again under Podman's profile.
   serve = pkgs.writeShellApplication {
     name = "sprintmind-serve";
     runtimeInputs = with pkgs; [
@@ -98,12 +106,25 @@ let
       ' ${config} >"$config"
 
       export HOME=${dataDir}
+      # Agents get both. The image sets NIX_SSL_CERT_FILE, which wins over
+      # SSL_CERT_FILE, to a path that does not exist in their sandbox.
       export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
+      export NIX_SSL_CERT_FILE=$SSL_CERT_FILE
       cd ${dataDir}
       umask 0027
-      exec setpriv --reuid sprintmind --regid sprintmind --init-groups --no-new-privs \
-        --inh-caps=-all --ambient-caps=-all --bounding-set=-all \
-        ${lib.getExe sprintmind} serve --config "$config"
+      as_app=(setpriv --reuid sprintmind --regid sprintmind --init-groups --no-new-privs
+        --inh-caps=-all --ambient-caps=-all --bounding-set=-all)
+
+      sandbox_starts() { "$@" ${lib.getExe sprintmind} sandbox-check --config "$config"; }
+      if ! said=$(sandbox_starts "''${as_app[@]}" 2>&1); then
+        if sandbox_starts ${underPodmanProfile} "''${as_app[@]}" 2>/dev/null; then
+          as_app=(${underPodmanProfile} "''${as_app[@]}")
+        else
+          # The app starts anyway: its runs then fail with the same text.
+          printf '%s\n' "$said" >&2
+        fi
+      fi
+      exec "''${as_app[@]}" ${lib.getExe sprintmind} serve --config "$config"
     '';
   };
 
@@ -172,7 +193,10 @@ let
   # for a new version every 10 minutes.
   container = pkgs.writeShellApplication {
     name = "sprintmind-container";
-    runtimeInputs = [ pkgs.coreutils ];
+    runtimeInputs = with pkgs; [
+      coreutils
+      util-linux
+    ];
     text = ''
       # The volume can be older than the image, whose files link into /nix.
       mkdir -p /run/sprintmind /usr/bin /bin
@@ -198,7 +222,9 @@ let
         trap - TERM INT
         sleep 300
         while true; do
-          ${profile}/bin/sprintmind-update || true
+          # Only sprintmind-serve needs what compose.yaml adds.
+          setpriv --inh-caps=-mac_override --bounding-set=-mac_override \
+            ${profile}/bin/sprintmind-update || true
           sleep 600
         done
       ) &

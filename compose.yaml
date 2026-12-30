@@ -33,12 +33,15 @@ services:
       - nix:/nix
       - data:/var/lib/sprintmind
     # Every agent runs in a sandbox of its own (bubblewrap), which Docker's
-    # defaults do not allow. The container gets no extra capability, and the
-    # app and its agents run in it without any.
+    # defaults do not allow. Ubuntu 25.10 and later do not either: there, the
+    # script that starts the app needs MAC_OVERRIDE to get it allowed. The app
+    # and its agents run without any capability.
     security_opt:
       - seccomp=unconfined
       - apparmor=unconfined
       - systempaths=unconfined
+    cap_add:
+      - MAC_OVERRIDE
     init: true
     restart: unless-stopped
     stop_grace_period: 30s

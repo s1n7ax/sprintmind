@@ -45,10 +45,16 @@ let
         ${etc}
       '';
       config = {
-        Env = [ "PATH=${lib.makeBinPath packages}" ];
+        Env = [
+          "PATH=${lib.makeBinPath packages}"
+          "SSL_CERT_FILE=${certificates}"
+          "NIX_SSL_CERT_FILE=${certificates}"
+        ];
       }
       // config;
     };
+  # What the image nixos/nix sets. Agents' sandboxes do not have this file.
+  certificates = "/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt";
   accounts = ''
     echo 'root:x:0:0::/root:/bin/sh' > passwd
     echo 'root:x:0:' > group
@@ -99,6 +105,9 @@ let
       services.phone = {
         image = "phone:test";
         pull_policy = "never";
+        # Docker cannot load its own profile on NixOS, whose /etc/apparmor.d has
+        # no tunables.
+        security_opt = [ "apparmor=unconfined" ];
       };
     }
   );
@@ -124,6 +133,35 @@ pkgs.testers.runNixOSTest {
     environment.systemPackages = [
       pkgs.jq
     ];
+    # Docker ignores every AppArmor profile where this file does not exist, as
+    # on NixOS.
+    systemd.tmpfiles.rules = [
+      "L+ /sbin/apparmor_parser - - - - ${lib.getExe' pkgs.apparmor-parser "apparmor_parser"}"
+    ];
+    # Stand in for Ubuntu's limit on user namespaces, which this kernel does
+    # not have: under "limited", bubblewrap gets a namespace but no rights in
+    # it. "podman" is Ubuntu's own profile.
+    security.apparmor = {
+      enable = true;
+      policies.limited.profile = ''
+        abi <abi/4.0>,
+        profile limited flags=(attach_disconnected) {
+          allow all,
+          change_profile -> podman,
+          /nix/store/*/bin/bwrap pix -> &limited_bwrap,
+        }
+        profile limited_bwrap flags=(attach_disconnected) {
+          allow all,
+          deny capability,
+        }
+      '';
+      policies.podman.profile = ''
+        abi <abi/4.0>,
+        profile podman flags=(unconfined) {
+          userns,
+        }
+      '';
+    };
   };
 
   nodes.client.environment.systemPackages = [ pkgs.curl ];
@@ -157,6 +195,15 @@ pkgs.testers.runNixOSTest {
         print(out)
         return code, out
 
+    # The AppArmor profile the app runs under.
+    def profile_of_app():
+        return server.succeed(inside("sh -c 'cat /proc/$(cat /run/sprintmind/app.pid)/attr/apparmor/current'")).strip()
+
+    probe = "${
+      import ./bwrap-probe.nix { inherit pkgs; }
+    } /run/sprintmind/config.json /var/lib/sprintmind"
+    probe_options = "-u sprintmind -e PATH=${lib.makeBinPath [ pkgs.bubblewrap ]}"
+
     def revision():
         return server.succeed("cat ${profile}/share/sprintmind/revision").strip()
 
@@ -186,13 +233,32 @@ pkgs.testers.runNixOSTest {
         for caps in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"):
             assert int(status[caps], 16) == 0, f"{caps} {status[caps]}"
         assert status["NoNewPrivs"] == "1"
+        assert profile_of_app() != "podman (unconfined)"
+
+    with subtest("agents find the public certificates"):
+        environ = server.succeed(inside("sh -c 'cat /proc/$(cat /run/sprintmind/app.pid)/environ'", "-u sprintmind")).split("\0")
+        files = [v.split("=", 1)[1] for v in environ if v.startswith(("SSL_CERT_FILE=", "NIX_SSL_CERT_FILE="))]
+        assert len(files) == 2 and all(f.startswith("/nix/store/") for f in files), files
+        server.succeed(*(f"test -s {f}" for f in files))
 
     with subtest("an agent's sandbox works in the container, with a browser in it"):
-        server.succeed(inside("${
-          import ./bwrap-probe.nix { inherit pkgs; }
-        } /run/sprintmind/config.json /var/lib/sprintmind", "-u sprintmind -e PATH=${
-          lib.makeBinPath [ pkgs.bubblewrap ]
-        }"))
+        server.succeed(inside(probe, probe_options))
+
+    with subtest("where the kernel limits user namespaces, the app starts under the podman profile"):
+        server.succeed(f"sed -i s/apparmor=unconfined/apparmor=limited/ /srv/sprintmind/compose.yaml && {compose} up -d")
+        healthy()
+        assert profile_of_app() == "podman (unconfined)", profile_of_app()
+        server.fail(inside(probe, probe_options))
+        server.succeed(inside(f"/bin/sh -c 'echo exec podman > /proc/self/attr/apparmor/exec && exec {probe}'", probe_options))
+        assert "cannot start" not in server.succeed(f"{compose} logs app")
+
+    with subtest("where that does not help either, the log says what to do"):
+        server.succeed("echo -n podman > /sys/kernel/security/apparmor/.remove", f"{compose} restart app")
+        healthy()
+        said = server.succeed(f"{compose} logs app")
+        assert "the sandbox every agent runs in cannot start" in said and "sudo sysctl -w" in said, said
+        server.succeed(f"sed -i s/apparmor=limited/apparmor=unconfined/ /srv/sprintmind/compose.yaml && {compose} up -d")
+        healthy()
 
     with subtest("no other computer reaches the app while phone access is off"):
         client.succeed("ping -c1 -W5 server")

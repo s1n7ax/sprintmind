@@ -2,11 +2,13 @@
 //
 //	sprintmind serve --config <file>
 //	sprintmind healthcheck --url <url> [--timeout 5s]
+//	sprintmind sandbox-check --config <file>
 //	sprintmind version
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -14,12 +16,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/s1n7ax/sprintmind/internal/app"
 	"github.com/s1n7ax/sprintmind/internal/config"
+	"github.com/s1n7ax/sprintmind/internal/sandbox"
 	"github.com/s1n7ax/sprintmind/web"
 )
 
@@ -28,7 +32,7 @@ var version = "dev"
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: sprintmind serve --config <file> | healthcheck --url <url> | version")
+		fmt.Fprintln(os.Stderr, "usage: sprintmind serve --config <file> | healthcheck --url <url> | sandbox-check --config <file> | version")
 		os.Exit(2)
 	}
 	var err error
@@ -37,6 +41,8 @@ func main() {
 		err = serve(os.Args[2:])
 	case "healthcheck":
 		err = healthcheck(os.Args[2:])
+	case "sandbox-check":
+		err = sandboxCheck(os.Args[2:])
 	case "version", "--version":
 		fmt.Println(version)
 	default:
@@ -85,4 +91,33 @@ func healthcheck(args []string) error {
 		return fmt.Errorf("unhealthy: %s", resp.Status)
 	}
 	return nil
+}
+
+// sandboxCheckTimeout bounds the sandbox that sandboxCheck starts.
+const sandboxCheckTimeout = 10 * time.Second
+
+// sandboxCheck fails when an agent's sandbox cannot start here, with the text
+// a run would fail with (*sandbox.BlockedError when the kernel refuses it).
+func sandboxCheck(args []string) error {
+	fl := flag.NewFlagSet("sandbox-check", flag.ContinueOnError)
+	path := fl.String("config", "/var/lib/sprintmind/config.json", "config file")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := config.Load(*path)
+	if err != nil {
+		return err
+	}
+	if !cfg.Sandbox {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sandboxCheckTimeout)
+	defer cancel()
+	err = sandbox.Config{Bwrap: cfg.BwrapBin, Workdir: "/tmp", ReadOnly: cfg.SandboxPaths}.
+		Check(ctx, []string{filepath.Join(filepath.SplitList(cfg.SandboxPATH)[0], "true")})
+	var blocked *sandbox.BlockedError
+	if errors.As(err, &blocked) {
+		fmt.Fprintln(os.Stderr, blocked.Line)
+	}
+	return err
 }

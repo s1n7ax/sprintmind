@@ -14,7 +14,7 @@ Sprintmind is one Go binary (`sprintmind`) with an embedded Svelte SPA and a SQL
 
 | Package                 | Owns                                                                                  |
 | ----------------------- | ------------------------------------------------------------------------------------- |
-| `cmd/sprintmind`        | flags, config file, wiring, `serve` and `healthcheck` subcommands                     |
+| `cmd/sprintmind`        | flags, config file, wiring, `serve`, `healthcheck` and `sandbox-check` subcommands    |
 | `internal/config`       | the JSON config file (see Config)                                                     |
 | `internal/store`        | SQLite schema, migrations, typed queries                                              |
 | `internal/domain`       | shared types: Ticket, Stage, Run, QuestionTree, … (no I/O)                            |
@@ -214,12 +214,12 @@ The app runs as the same uid as the agents, outside their sandboxes, and holds t
 `compose.yaml` runs the plain `nixos/nix` image ([ADR 0023](adr/0023-the-container-installs-and-updates-itself-with-nix.md)). Its first start builds the flake's `container` package (`nix/container.nix`) into the profile `/nix/var/nix/profiles/sprintmind`, in the volume `nix`; later starts need no network. The package holds:
 
 - `sprintmind-container`, the main process: it starts the app, starts it again after a crash, and runs `sprintmind-update` every 10 minutes. First it writes the container's accounts and Nix settings: the image's own are links into its `/nix`, which the volume hides, so they lead nowhere once `compose.yaml` names another image.
-- `sprintmind-serve`: writes `config.json` from the settings in `.env` and starts the app as the user `sprintmind`, without capabilities.
+- `sprintmind-serve`: writes `config.json` from the settings in `.env` and starts the app as the user `sprintmind`, without capabilities. When `sprintmind sandbox-check` says that no agent's sandbox starts that way, it uses Ubuntu's AppArmor profile for Podman ([ADR 0024](adr/0024-the-app-starts-under-ubuntus-podman-profile.md)); when that does not help either, it prints why, and the app's runs fail with the same text.
 - `sprintmind-update`: `nix/auto-deploy.sh`, the script NixOS servers use, with `sprintmind-rebuild` in place of `nixos-rebuild`. A version is a generation of the profile, and activating one restarts the app.
 
 What agents get (Claude Code, Pi, the sandbox packages, Playwright) comes from `nix/runtime.nix`, which the NixOS module uses too. The app listens on all of the container's addresses, because Docker cannot forward to its loopback, and Compose publishes the ports on the computer's `127.0.0.1` only. Phone access is a second service, Caddy, which serves the app and the preview over HTTPS with its own certificate authority. The app then has two preview addresses, and the frontend links to the one on the host it was opened at (`web/src/lib/preview.ts`).
 
-`nix/tests/container.nix` runs the real `compose.yaml` in a VM. It does not cover the first install from GitHub, ARM, or Docker Desktop.
+`nix/tests/container.nix` runs the real `compose.yaml` in a VM. AppArmor profiles stand in for Ubuntu's limit on user namespaces, which NixOS' kernel does not have. It does not cover the first install from GitHub, ARM, Docker Desktop, or Ubuntu's own kernel.
 
 ## Config
 
