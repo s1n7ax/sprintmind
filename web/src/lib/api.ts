@@ -36,6 +36,7 @@ import type {
   SkillKind,
   SkillSummary,
   SkillsStatus,
+  SystemSample,
   Ticket,
   TicketDraft,
   TicketDetail,
@@ -139,6 +140,8 @@ function imageForm(file: File): FormData {
 
 export const api = {
   state: () => call<AppState>('GET', '/api/state'),
+  /** The server load readings of the last hour, oldest first. */
+  systemHistory: () => call<SystemSample[]>('GET', '/api/system/history'),
   login: (token: string) => call<{ ok: boolean }>('POST', '/api/login', { token }),
   logout: () => call<{ ok: boolean }>('POST', '/api/logout'),
 

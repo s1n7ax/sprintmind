@@ -889,12 +889,20 @@ const routes: [string, RegExp, Handler][] = [];
 const on = (method: string, re: string, h: Handler) => routes.push([method, new RegExp(`^${re}$`), h]);
 
 // Made-up server load, moving a little every 10 s like the real sampler.
-let system: SystemSample = { cpu: 12, ram: 64, diskUsed: 16.2 * 1024 ** 3, diskTotal: 24.5 * 1024 ** 3 };
-function nextSystem(): SystemSample {
+const GB = 1024 ** 3;
+const RAM_TOTAL = 2 * GB;
+let system: SystemSample = { at: Date.now() - 3600_000, cpu: 12, ram: 64, ramUsed: 0.64 * RAM_TOTAL, ramTotal: RAM_TOTAL, diskUsed: 16.2 * GB, diskTotal: 24.5 * GB };
+const systemHistory = [system];
+function nextSystem(at = Date.now()): SystemSample {
   const drift = (v: number) => Math.max(0, Math.min(100, Math.round(v + (Math.random() - 0.5) * 12)));
-  system = { ...system, cpu: drift(system.cpu ?? 12), ram: drift(system.ram ?? 64) };
+  const ram = drift(system.ram ?? 64);
+  system = { ...system, at, cpu: drift(system.cpu ?? 12), ram, ramUsed: (ram / 100) * RAM_TOTAL };
+  systemHistory.push(system);
+  if (systemHistory.length > 361) systemHistory.shift();
   return system;
 }
+for (let at = system.at + 10_000; at <= Date.now(); at += 10_000) nextSystem(at);
+on('GET', '/api/system/history', () => systemHistory);
 
 /** The working list: started ticket and job runs that are running or paused, as the server builds it. */
 function workingList(): AppState['working'] {

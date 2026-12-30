@@ -575,10 +575,15 @@ export interface WorkingRun {
 
 /** One reading of the server's load; null when that value could not be read. */
 export interface SystemSample {
+  /** When it was taken, by the server's clock, in Unix milliseconds; 0 before the first reading. */
+  at: number;
   /** Whole-machine CPU use over the last interval, percent. */
   cpu: number | null;
   /** Memory in use (cache that can be dropped counts as free), percent. */
   ram: number | null;
+  /** The same memory in bytes, used and total. */
+  ramUsed: number | null;
+  ramTotal: number | null;
   /** Bytes used and total on the file system holding the app's data. */
   diskUsed: number | null;
   diskTotal: number | null;

@@ -192,6 +192,15 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
 	})
 }
 
+// systemHistory returns the server load of the last hour, for the graphs.
+func (s *Server) systemHistory(w http.ResponseWriter, _ *http.Request) error {
+	history := []sysstat.Sample{}
+	if s.SystemHistory != nil {
+		history = append(history, s.SystemHistory()...)
+	}
+	return ok(w, history)
+}
+
 // waitingOnYou counts, per project and status, the tickets and jobs waiting
 // on the user: the ones the board shows in Needs input, In review and Failed.
 // A project or status with none is absent.

@@ -72,6 +72,9 @@ type Server struct {
 	// System reads the server's latest CPU, RAM and disk sample; nil means
 	// every value is unavailable.
 	System func() sysstat.Sample
+	// SystemHistory reads the samples of the last hour, oldest first; nil
+	// means there are none.
+	SystemHistory func() []sysstat.Sample
 	// PreviewURLs are the addresses the preview is served at; the frontend
 	// takes the one on the host the app was opened at.
 	PreviewURLs []string
@@ -98,6 +101,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/drain", s.drain)
 	h("POST /api/update-failed", s.updateFailed)
 	h("GET /api/state", s.state)
+	h("GET /api/system/history", s.systemHistory)
 	mux.HandleFunc("GET /api/events", s.events)
 
 	h("GET /api/projects", s.listProjects)

@@ -137,6 +137,7 @@ An answer is `{ "optionIds": [...], "text": "..." }`. A question is visible when
 | Method & path                                  | Purpose                                               |
 | ---------------------------------------------- | ----------------------------------------------------- |
 | `GET /api/state`                               | bootstrap: projects, accounts summary, settings, models |
+| `GET /api/system/history`                      | the server load readings of the last hour, one per 10 s, oldest first; kept in memory only, so empty after a restart. New ones come as `system` events |
 | `GET/POST /api/projects`, `PATCH/DELETE /api/projects/{id}` | projects (repo `owner/name`, defaults)    |
 | `POST /api/github/repos`                       | New project: create a GitHub repository (with a README commit) from `{ owner, name, description, private, agent, model, effort }` with a token of that owner's, put it on the board, and return `{ project, todo }`, the repository settings left to do on GitHub with their links |
 | `GET /api/projects/{id}/board`                 | tickets and jobs grouped by status; Done holds only the newest `doneLimit` (10) tickets and, on their own, the newest 10 jobs, and `olderDone` says whether older ones were left out (the Manager's tools still see every ticket) |

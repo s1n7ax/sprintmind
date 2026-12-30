@@ -1,5 +1,6 @@
 // Package sysstat samples the server's CPU, memory and disk use for the
-// header readout. Nothing is stored: only the latest sample is kept in memory.
+// header and its detail view. Only the last hour is kept, in memory: it starts
+// empty after a restart.
 package sysstat
 
 import (
@@ -9,22 +10,26 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-// Sample is the latest reading. A nil field could not be read.
+// Sample is one reading. A nil field could not be read.
 type Sample struct {
+	At        int64   `json:"at"`        // when CPU and RAM were read, Unix milliseconds; 0 before the first reading
 	CPU       *int    `json:"cpu"`       // whole-machine CPU use, percent
 	RAM       *int    `json:"ram"`       // memory in use, (MemTotal − MemAvailable) / MemTotal, percent
+	RAMUsed   *uint64 `json:"ramUsed"`   // the same memory in bytes
+	RAMTotal  *uint64 `json:"ramTotal"`  // MemTotal in bytes
 	DiskUsed  *uint64 `json:"diskUsed"`  // bytes used on the data directory's file system
 	DiskTotal *uint64 `json:"diskTotal"` // that file system's size in bytes
 }
 
 // Sampler reads CPU and RAM every 10 s and the disk every hour,
-// keeps the latest sample and hands each new one to Publish.
+// keeps the samples of the last hour and hands each new one to Publish.
 type Sampler struct {
 	Dir     string       // the directory whose file system is measured
 	Publish func(Sample) // called after each sample; may be nil
@@ -36,11 +41,13 @@ type Sampler struct {
 	procStat     string        // default /proc/stat
 	procMeminfo  string        // default /proc/meminfo
 	statfs       func(dir string) (used, total uint64, err error)
+	now          func() time.Time // default time.Now
 
-	mu     sync.Mutex
-	latest Sample
-	prev   *cpuTimes
-	failed map[string]bool // values whose last read failed, so each failure is logged once
+	mu      sync.Mutex
+	latest  Sample
+	history []Sample // one per tick, oldest first; see trim
+	prev    *cpuTimes
+	failed  map[string]bool // values whose last read failed, so each failure is logged once
 }
 
 // Latest returns the most recent sample.
@@ -48,6 +55,31 @@ func (s *Sampler) Latest() Sample {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.latest
+}
+
+// History returns the readings of the last hour, oldest first.
+func (s *Sampler) History() []Sample {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.trim(s.clock())
+	return slices.Clone(s.history)
+}
+
+// historySpan is how far back History goes.
+const historySpan = time.Hour
+
+// trim drops the readings older than historySpan, and those from the future,
+// which exist when the server's clock was set back; s.mu is held.
+func (s *Sampler) trim(now time.Time) {
+	from, to := now.Add(-historySpan).UnixMilli(), now.UnixMilli()
+	s.history = slices.DeleteFunc(s.history, func(h Sample) bool { return h.At < from || h.At > to })
+}
+
+func (s *Sampler) clock() time.Time {
+	if s.now == nil {
+		return time.Now()
+	}
+	return s.now()
 }
 
 // Default sampling intervals. The disk is read every hour so the header
@@ -108,11 +140,16 @@ func (s *Sampler) tick() {
 	} else {
 		s.prev = nil
 	}
-	s.latest.RAM = nil
+	s.latest.RAM, s.latest.RAMUsed, s.latest.RAMTotal = nil, nil, nil
 	if ramErr == nil {
-		s.latest.RAM = &ram
+		p := percent(ram.used, ram.total)
+		s.latest.RAM, s.latest.RAMUsed, s.latest.RAMTotal = &p, &ram.used, &ram.total
 	}
+	now := s.clock()
+	s.latest.At = now.UnixMilli()
 	sample := s.latest
+	s.trim(now)
+	s.history = append(s.history, sample)
 	s.mu.Unlock()
 	if s.Publish != nil {
 		s.Publish(sample)
@@ -128,7 +165,8 @@ func (s *Sampler) RefreshDisk() {
 	}
 }
 
-// readDisk reads the data directory's file system; published with the next tick.
+// readDisk reads the data directory's file system; published with the next
+// tick. Between ticks it updates the newest reading instead of adding one.
 func (s *Sampler) readDisk() {
 	statfs := s.statfs
 	if statfs == nil {
@@ -145,6 +183,9 @@ func (s *Sampler) readDisk() {
 	if err == nil {
 		s.latest.DiskUsed, s.latest.DiskTotal = &used, &total
 	}
+	if n := len(s.history); n > 0 {
+		s.history[n-1] = s.latest
+	}
 }
 
 // note logs a value that just became unreadable; s.mu is held.
@@ -153,7 +194,7 @@ func (s *Sampler) note(what string, err error) {
 		s.failed = map[string]bool{}
 	}
 	if err != nil && !s.failed[what] && s.Log != nil {
-		s.Log.Warn("server load: cannot read; the header shows a dash", "value", what, "err", err)
+		s.Log.Warn("server load: cannot read; the header shows an empty bar", "value", what, "err", err)
 	}
 	s.failed[what] = err != nil
 }
@@ -218,18 +259,21 @@ func cpuPercent(a, b cpuTimes) *int {
 	return &p
 }
 
-func readRAM(path string) (int, error) {
+// ramUse is the memory in use and the whole memory, in bytes.
+type ramUse struct{ used, total uint64 }
+
+func readRAM(path string) (ramUse, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return 0, err
+		return ramUse{}, err
 	}
 	defer f.Close()
 	return parseRAM(f)
 }
 
-// parseRAM returns (MemTotal − MemAvailable) / MemTotal as a percentage, the
-// way free counts used memory (reclaimable cache counts as free, swap is out).
-func parseRAM(r io.Reader) (int, error) {
+// parseRAM returns MemTotal − MemAvailable of MemTotal, the way free counts
+// used memory (reclaimable cache counts as free, swap is out).
+func parseRAM(r io.Reader) (ramUse, error) {
 	var total, avail uint64
 	var haveTotal, haveAvail bool
 	sc := bufio.NewScanner(r)
@@ -246,12 +290,12 @@ func parseRAM(r io.Reader) (int, error) {
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return 0, err
+		return ramUse{}, err
 	}
 	if !haveTotal || !haveAvail || total == 0 || avail > total {
-		return 0, errors.New("no MemTotal or MemAvailable in /proc/meminfo")
+		return ramUse{}, errors.New("no MemTotal or MemAvailable in /proc/meminfo")
 	}
-	return percent(total-avail, total), nil
+	return ramUse{used: (total - avail) * 1024, total: total * 1024}, nil
 }
 
 func parseKB(v string) (uint64, bool) {

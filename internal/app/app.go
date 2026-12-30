@@ -89,7 +89,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 
 	ck := &cursor.Service{St: st, APIURL: cfg.CursorAPIURL}
 
-	// The header's CPU, RAM and disk readout: sampled once here, pushed to
+	// The server load (CPU, RAM and disk) in the header: sampled once here, pushed to
 	// every open device. The disk is read again after a cleanup freed space.
 	bus := orchestrator.NewBus()
 	sys := &sysstat.Sampler{Dir: cfg.DataDir, Log: log, Publish: func(s sysstat.Sample) {
@@ -151,6 +151,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 		},
 		RunTimeoutMinutes: func() int { return cfg.RunTimeoutMinutes },
 		System:            sys.Latest,
+		SystemHistory:     sys.History,
 		PreviewURLs:       previewURLs(cfg),
 	}
 

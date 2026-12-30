@@ -283,10 +283,19 @@ test('a ticket goes from idea to merged', async ({ page, request }) => {
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`#/p/${project.id}/board$`));
   await expect(page.getByRole('banner').getByRole('button', { name: /demo/ })).toBeVisible();
-  // The header shows the server's memory and disk use from the first load.
-  const load = page.getByRole('banner').getByRole('group', { name: 'Server load' });
-  await expect(load).toContainText(/RAM\s*\d+%/);
-  await expect(load).toContainText(/Disk\s*[\d.]+ (GB|TB)? ?\/ [\d.]+ (GB|TB)/);
+  // The header shows the server load as bars; screen readers get the numbers.
+  // Clicking them opens the numbers with amounts and the last hour as graphs.
+  const load = page.getByRole('banner').getByRole('button', { name: /^Server load: CPU (\d+%|unknown), RAM \d+%, disk \d+%$/ });
+  await expect(load).not.toContainText(/\d/);
+  await load.click();
+  const detail = page.getByRole('dialog', { name: 'Server load' });
+  await expect(detail.getByRole('region', { name: 'RAM' })).toContainText(/RAM\s*\d+%\s*[\d.]+ (GB )?of [\d.]+ (GB|TB)/);
+  await expect(detail.getByRole('region', { name: 'Disk' })).toContainText(/Disk\s*\d+%\s*[\d.]+ ((GB|TB) )?of [\d.]+ (GB|TB), [\d.]+ (GB|TB) free/);
+  const graph = detail.getByRole('img', { name: 'RAM over the last hour' });
+  await graph.hover();
+  await expect(graph).toContainText(/\d+% at \d/);
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
   await page.getByRole('button', { name: 'New ticket' }).click();
   // The idea box formats markdown as you type, in the box itself: `# Hello`
   // is a big heading, a ```js block is coloured, and the markdown symbols

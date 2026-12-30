@@ -1,84 +1,99 @@
 <script lang="ts">
-  import { disk, diskPercent, load, pct } from '../lib/system';
+  import { diskPercent, load, spoken } from '../lib/system';
   import type { SystemSample } from '../lib/types';
+  import LoadDetail from './LoadDetail.svelte';
+  import Sheet from './Sheet.svelte';
 
-  /** The server's load in the top bar: full on wide screens, label over value on phones. */
+  /** The server load in the top bar: three bars that open the numbers and graphs. The label is over the bar on phones, beside it on wide screens. */
   let { sample }: { sample: SystemSample } = $props();
-  const dp = $derived(diskPercent(sample));
-  const full = $derived(disk(sample));
+  let open = $state(false);
+
+  const bars = $derived([
+    { label: 'CPU', value: sample.cpu },
+    { label: 'RAM', value: sample.ram },
+    { label: 'Disk', value: diskPercent(sample) },
+  ]);
 </script>
 
-<div class="stats" role="group" aria-label="Server load">
-  <span class="stat {load(sample.cpu)}" title="Server CPU use: {pct(sample.cpu)}">
-    <span class="k">CPU</span><span class="v">{pct(sample.cpu)}</span>
-  </span>
-  <span class="stat {load(sample.ram)}" title="Server memory use: {pct(sample.ram)}">
-    <span class="k">RAM</span><span class="v">{pct(sample.ram)}</span>
-  </span>
-  <span class="stat {load(dp)}" title="Server disk used: {full}">
-    <span class="k">Disk</span><span class="v wide">{full}</span><span class="v narrow">{disk(sample, true)}</span>
-  </span>
-</div>
+<button class="stats" type="button" onclick={() => (open = true)} aria-haspopup="dialog" aria-label="Server load: {spoken(sample)}" title="Server load">
+  {#each bars as b (b.label)}
+    <span class="stat">
+      <span class="k">{b.label}</span>
+      <span class="bar"><span class="fill {load(b.value)}" style:width="{b.value ?? 0}%"></span></span>
+    </span>
+  {/each}
+</button>
+
+<Sheet bind:open title="Server load"><LoadDetail {sample} /></Sheet>
 
 <style>
   .stats {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     flex: none;
+    height: 40px;
     margin-left: auto;
-    font-size: 0.78rem;
-    font-variant-numeric: tabular-nums;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--r-m);
+    background: transparent;
     color: var(--ink-2);
+    font: inherit;
     white-space: nowrap;
+    cursor: pointer;
   }
-  /* Phones: a small label over each value. */
+  .stats:hover {
+    background: var(--sunken);
+  }
+  /* Phones: a small label over each bar. */
   .stat {
     display: inline-flex;
     flex-direction: column;
     align-items: center;
-    line-height: 1.15;
+    gap: 4px;
   }
   .k {
     font-size: 0.62rem;
     font-weight: 600;
+    line-height: 1;
     letter-spacing: 0.03em;
     text-transform: uppercase;
   }
-  .v {
-    font-weight: 600;
-    color: var(--ink);
+  .bar {
+    width: 28px;
+    height: 6px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: var(--line-strong);
   }
-  .wide {
-    display: none;
+  .fill {
+    display: block;
+    height: 100%;
+    background: var(--primary);
   }
-  .warn .v {
-    color: var(--attention-ink);
+  .fill.warn {
+    background: var(--attention);
   }
-  .high .v {
-    color: var(--bad);
+  .fill.high {
+    background: var(--bad);
   }
   @media (min-width: 900px) {
     .stats {
-      gap: 14px;
-      font-size: 0.85rem;
+      gap: 12px;
     }
     .stat {
       flex-direction: row;
-      align-items: baseline;
-      gap: 5px;
+      gap: 6px;
     }
     .k {
-      font-size: inherit;
+      font-size: 0.75rem;
       font-weight: 500;
       letter-spacing: 0;
       text-transform: none;
     }
-    .wide {
-      display: inline;
-    }
-    .narrow {
-      display: none;
+    .bar {
+      width: 36px;
     }
   }
 </style>
