@@ -22,9 +22,10 @@ type BlockedError struct {
 
 func (e *BlockedError) Error() string {
 	return "the sandbox every agent runs in cannot start, because the Linux that runs the app does not let it create a user namespace. " +
-		"Ubuntu 24.04 and later block this by default. To allow it until that Linux restarts, run `" + allowNamespaces + "` on it, " +
-		"or with Colima on a Mac `colima ssh -- " + allowNamespaces + "`, and try again. " +
-		"More: https://github.com/s1n7ax/sprintmind/blob/main/docs/self-host.md"
+		"Ubuntu 24.04 and later block this by default. If your compose.yaml is not the newest one, download it again and run `docker compose up -d`. " +
+		"Otherwise run `" + allowNamespaces + "` on that Linux, or with Colima on a Mac `colima ssh -- " + allowNamespaces + "`, and try again. " +
+		"This lasts until that Linux restarts. " +
+		"More: https://github.com/s1n7ax/sprintmind/blob/main/docs/self-host.md#when-the-sandbox-cannot-start"
 }
 
 // blockedLines are the starts of what bubblewrap 0.13.1 prints when it may not

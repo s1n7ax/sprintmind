@@ -123,6 +123,30 @@ There is no backup. The board is in the Docker volume `sprintmind_data`.
 
 ## How safe it is
 
-Every agent runs in a sandbox of its own inside the container ([ADR 0003](adr/0003-bubblewrap-per-run.md)), and never sees a GitHub token. For that sandbox, the container runs without some of Docker's usual limits, but with no extra rights ([ADR 0023](adr/0023-the-container-installs-and-updates-itself-with-nix.md)). Docker Desktop's Enhanced Container Isolation may not allow that; it has not been tried.
+Every agent runs in a sandbox of its own inside the container ([ADR 0003](adr/0003-bubblewrap-per-run.md)), and never sees a GitHub token. For that sandbox, the container runs without some of Docker's usual limits ([ADR 0023](adr/0023-the-container-installs-and-updates-itself-with-nix.md)) and with one extra right, `MAC_OVERRIDE`, which only the script that starts the app uses ([ADR 0024](adr/0024-the-app-starts-under-ubuntus-podman-profile.md)). The app and its agents run without any right of that kind. Docker Desktop's Enhanced Container Isolation may not allow the sandbox; it has not been tried.
 
-On Linux hosts that restrict unprivileged user namespaces, such as Ubuntu 24.04, the sandbox cannot start until you allow them: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
+## When the sandbox cannot start
+
+Ubuntu 24.04 and later let a program create a user namespace, which every sandbox needs, only when Ubuntu has an AppArmor profile that allows it. On a Mac, this is about the Linux that Docker runs in:
+
+| Docker runs on                          | Its Linux    |
+| --------------------------------------- | ------------ |
+| Colima                                  | Ubuntu 24.04 |
+| Lima, with the `docker-rootful` template | Ubuntu 26.04 |
+| A Linux computer with Ubuntu            | that Ubuntu  |
+
+The app gets around this by itself: where its sandbox does not start, it starts under the profile that Ubuntu has for Podman. It changes no setting of your computer or of Docker's Linux.
+
+If a run still ends with "the sandbox every agent runs in cannot start", the agent did not run. `docker compose logs app` shows the same text. Try this, in this order:
+
+1. Get the newest `compose.yaml` ([Updates](#updates)). Ubuntu 25.10 and later need the one with `MAC_OVERRIDE`.
+2. Switch the limit off. This allows user namespaces to every program on that Linux, until it restarts:
+
+   ```sh
+   colima ssh -- sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0   # Colima on a Mac
+   sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0                 # on a Linux computer
+   ```
+
+   Then send the message again, or retry the ticket. The app does not have to restart.
+
+Rootless Docker, such as Lima's `docker` template, has not been tried.
