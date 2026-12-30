@@ -78,7 +78,7 @@ type repo struct {
 	Issues   map[int]*issue   `json:"issues"`
 	Pulls    map[int]*pull    `json:"pulls"`
 	Comments []*comment       `json:"comments"`
-	CI       string           `json:"ci"` // conclusion given to every head: success | failure | pending
+	CI       string           `json:"ci"` // conclusion given to every head: success | failure (until the next push) | pending
 	Merges   []map[string]any `json:"merges"`
 	// Deny holds the permissions every token lacks on the repo: checks (as a
 	// fine-grained token on a private repo), actions or statuses.
@@ -325,6 +325,10 @@ func (s *server) gitAuth(w http.ResponseWriter, r *http.Request) {
 	name := parts[0] + "/" + strings.TrimSuffix(parts[1], ".git")
 	s.mu.Lock()
 	ok := !s.redirected(w, r, token, name) && s.reaches(w, token, name)
+	// A push starts CI anew: the new head has not failed yet.
+	if rp := s.repos[name]; ok && rp != nil && rp.CI == "failure" && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/git-receive-pack") {
+		rp.CI = "pending"
+	}
 	s.mu.Unlock()
 	if ok {
 		s.git.ServeHTTP(w, r)
