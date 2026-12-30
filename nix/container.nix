@@ -101,9 +101,12 @@ let
       export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
       cd ${dataDir}
       umask 0027
-      exec setpriv --reuid sprintmind --regid sprintmind --init-groups --no-new-privs \
-        --inh-caps=-all --ambient-caps=-all --bounding-set=-all \
-        ${lib.getExe sprintmind} serve --config "$config"
+      as_app=(setpriv --reuid sprintmind --regid sprintmind --init-groups --no-new-privs
+        --inh-caps=-all --ambient-caps=-all --bounding-set=-all)
+      # Says in the log what to do when no agent's sandbox can start. The app
+      # starts anyway: its runs then fail with the same text.
+      "''${as_app[@]}" ${lib.getExe sprintmind} sandbox-check --config "$config" || true
+      exec "''${as_app[@]}" ${lib.getExe sprintmind} serve --config "$config"
     '';
   };
 

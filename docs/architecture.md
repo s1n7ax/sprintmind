@@ -14,7 +14,7 @@ Sprintmind is one Go binary (`sprintmind`) with an embedded Svelte SPA and a SQL
 
 | Package                 | Owns                                                                                  |
 | ----------------------- | ------------------------------------------------------------------------------------- |
-| `cmd/sprintmind`        | flags, config file, wiring, `serve` and `healthcheck` subcommands                     |
+| `cmd/sprintmind`        | flags, config file, wiring, `serve`, `healthcheck` and `sandbox-check` subcommands    |
 | `internal/config`       | the JSON config file (see Config)                                                     |
 | `internal/store`        | SQLite schema, migrations, typed queries                                              |
 | `internal/domain`       | shared types: Ticket, Stage, Run, QuestionTree, … (no I/O)                            |
