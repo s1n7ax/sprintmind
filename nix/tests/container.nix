@@ -105,6 +105,9 @@ let
       services.phone = {
         image = "phone:test";
         pull_policy = "never";
+        # Docker cannot load its own profile on NixOS, whose /etc/apparmor.d has
+        # no tunables.
+        security_opt = [ "apparmor=unconfined" ];
       };
     }
   );
@@ -130,8 +133,11 @@ pkgs.testers.runNixOSTest {
     environment.systemPackages = [
       pkgs.jq
     ];
-    # Docker loads its own profile for the phone service.
-    systemd.services.docker.path = [ pkgs.apparmor-parser ];
+    # Docker ignores every AppArmor profile where this file does not exist, as
+    # on NixOS.
+    systemd.tmpfiles.rules = [
+      "L+ /sbin/apparmor_parser - - - - ${lib.getExe' pkgs.apparmor-parser "apparmor_parser"}"
+    ];
     # Stand in for Ubuntu's limit on user namespaces, which this kernel does
     # not have: under "limited", bubblewrap gets a namespace but no rights in
     # it. "podman" is Ubuntu's own profile.
