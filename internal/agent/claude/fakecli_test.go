@@ -42,6 +42,14 @@ func fakeCLI(mode string) int {
 		}
 		return 0
 	}
+	if mode == "blocked" || mode == "blocked-lookalike" {
+		if mode == "blocked-lookalike" {
+			out(`{"type":"system","subtype":"init","session_id":"sess-1","model":"m"}`)
+			time.Sleep(50 * time.Millisecond)
+		}
+		fmt.Fprintln(os.Stderr, "bwrap: setting up uid map: Permission denied")
+		return 1
+	}
 	first := next()
 	if first == nil {
 		return 9

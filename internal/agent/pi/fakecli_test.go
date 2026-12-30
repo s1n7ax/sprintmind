@@ -32,6 +32,10 @@ func fakePi(mode string) int {
 		b, _ := json.Marshal(map[string]any{"args": os.Args[1:], "env": os.Environ()})
 		_ = os.WriteFile(rec, b, 0o600)
 	}
+	if mode == "blocked" {
+		fmt.Fprintln(os.Stderr, "bwrap: setting up uid map: Permission denied")
+		return 1
+	}
 	in := bufio.NewScanner(os.Stdin)
 	out := func(s string) { fmt.Println(s) }
 	for in.Scan() {

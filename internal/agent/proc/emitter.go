@@ -2,7 +2,6 @@ package proc
 
 import (
 	"encoding/json"
-	"fmt"
 	"sync"
 	"time"
 
@@ -97,20 +96,4 @@ func NewLog(kind domain.EventKind, text string, data any) *domain.RunEvent {
 		}
 	}
 	return ev
-}
-
-// StderrSink logs stderr lines as error events, rate limited by l.
-func StderrSink(e *Emitter, l *Limiter) func([]byte) {
-	return func(line []byte) {
-		if l.Allow() {
-			e.Log(domain.EventError, Truncate(string(line), MaxToolOutput), nil)
-		}
-	}
-}
-
-// LogDropped notes the stderr lines l refused, if any.
-func LogDropped(e *Emitter, l *Limiter) {
-	if n := l.Dropped(); n > 0 {
-		e.Log(domain.EventSystem, fmt.Sprintf("%d stderr lines dropped", n), nil)
-	}
 }
