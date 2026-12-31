@@ -110,6 +110,7 @@ type parser struct {
 	lastText string // last assistant text, the run's summary
 	lastErr  string // error of the last assistant message, if it failed
 	reply    []any  // records to write back (dialog cancellations)
+	model    string // the run's model value (domain.PiModel)
 	platform domain.Platform
 	// limit is the usage limit the last model call failed with on Cursor.
 	// pi may try such a call again by itself, so it counts only when the
@@ -231,7 +232,12 @@ func (p *parser) messageEnd(m *piMessage) []agent.Event {
 		if p.lastErr == "" {
 			p.lastErr = "model call failed"
 		}
-		evs = append(evs, logEv(domain.EventError, p.lastErr, nil))
+		var data any
+		if msg := blockedModel(p.model, p.lastErr); msg != "" {
+			data = map[string]any{"cursorError": p.lastErr}
+			p.lastErr = msg
+		}
+		evs = append(evs, logEv(domain.EventError, p.lastErr, data))
 		if p.platform == domain.PlatformCursor {
 			p.limit = cursorLimit(p.lastErr)
 		} else if lim := usageLimit(p.lastErr); lim != nil {
