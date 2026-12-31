@@ -60,14 +60,17 @@ pkgs.testers.runNixOSTest {
             imageFile = pkgs.dockerTools.buildImage {
               name = "web";
               tag = "latest";
-              copyToRoot = pkgs.busybox;
+              copyToRoot = [
+                pkgs.busybox
+                (www "container")
+              ];
               config.Cmd = [
                 "/bin/httpd"
                 "-f"
                 "-p"
                 "80"
                 "-h"
-                "${www "container"}"
+                "/"
               ];
             };
             ports = [ "8053:80" ];
@@ -333,7 +336,7 @@ pkgs.testers.runNixOSTest {
           homelab.wait_for_unit("sprintmind-vm.service")
           status, output = switch("off")
           assert status == 0, output
-          homelab.fail("pgrep -f qemu-system")
+          homelab.fail("pgrep qemu")
           homelab.fail("ip link show dev tap-sprintmind")
           assert disk() == 24
     '';
