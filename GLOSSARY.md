@@ -223,12 +223,28 @@ The one browser the app shares across every project, which a verify run, a job's
 _Avoid_: browser slot, Playwright (the tool that drives it)
 
 **MCP server**:
-A program or URL that gives runs extra tools; every run gets the app's own `sprintmind` server, the servers set in the server config, and the added MCP servers.
+A program or URL that gives runs extra tools; every run gets the app's own `sprintmind` server, the servers set in the server config, the global MCP servers, and its project's MCP servers.
 _Avoid_: MCP, tool server, plugin, integration
 
 **Added MCP server**:
-An MCP server the user added in Settings: a local command, a remote URL with a key or header, or a remote URL with a sign-in. It reaches every run and Manager of every project.
+An MCP server whose keys and sign-in the app keeps, as opposed to one set in the server config: a local command, a remote URL with a key or header, or a remote URL with a sign-in. It is either a global or a project MCP server.
 _Avoid_: custom MCP, user MCP, extra server
+
+**Global MCP server**:
+An added MCP server that reaches the runs and the Manager of every project.
+_Avoid_: shared server, default server
+
+**Project MCP server**:
+An added MCP server that reaches the runs and the Manager of one project only, added in the app or approved from the project's MCP file; it replaces a global MCP server of the same name there.
+_Avoid_: local MCP server, repo server
+
+**MCP file**:
+The `.mcp.json` at the root of a project's repository, read on the default branch only, which can propose project MCP servers but never holds their keys.
+_Avoid_: MCP config (what the app writes for a run), project config
+
+**MCP approval**:
+The user's yes, in Settings, to one exact version of a server in the MCP file; without it no run gets that version.
+_Avoid_: trust, enable, import
 
 **MCP secret**:
 A key, header value, environment value or sign-in token of an added MCP server; only the app holds it, and no agent ever sees it.
