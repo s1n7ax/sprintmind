@@ -454,7 +454,8 @@ export type NotifyEvent =
   | 'skills_update'
   | 'ci_failure'
   | 'planned_wait'
-  | 'update_failed';
+  | 'update_failed'
+  | 'mcp_approval';
 
 export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   questions_waiting: 'Questions waiting for you',
@@ -470,6 +471,7 @@ export const NOTIFY_LABEL: Record<NotifyEvent, string> = {
   ci_failure: 'CI-failure ticket created',
   planned_wait: 'Agent will continue later (planned wait)',
   update_failed: 'The app could not update itself',
+  mcp_approval: 'MCP server in a repository is new or changed',
 };
 
 /** What the "CI" badge of a CI-failure ticket says on hover. */
@@ -863,6 +865,8 @@ export interface DeleteSummary {
   jobs: number;
   schedules: number;
   conversations: number;
+  /** The project's own MCP servers. */
+  mcpServers: number;
   /** Runs working right now (Manager replies included); deleting stops them. */
   workingRuns: number;
 }
@@ -875,6 +879,8 @@ export type McpSignIn = 'needs_sign_in' | 'signed_in' | 'sign_in_expired';
 
 /** An MCP server added in Settings. Never its secrets: env and headers name only the values set. */
 export interface AddedMcpServer {
+  /** Set on a project's own server: added in the app, or approved from the repository's .mcp.json. */
+  source?: 'app' | 'file';
   name: string;
   kind: McpKind;
   command?: string;
@@ -903,6 +909,48 @@ export interface ConfiguredMcpServer {
 export interface McpServerList {
   configured: ConfiguredMcpServer[];
   added: AddedMcpServer[];
+}
+
+/** One version of a server in a repository's .mcp.json; env and headers are names only. */
+export interface McpFileServer {
+  name: string;
+  /** Absent when the app cannot use it. */
+  transport?: 'command' | 'http';
+  command?: string;
+  args: string[];
+  url?: string;
+  env: string[];
+  headers: string[];
+  /** Why the app cannot use it. */
+  reason?: string;
+  hash: string;
+}
+
+/** waiting: new, no run gets it. changed: runs keep the approved version. gone: approved, but no run gets it any more. */
+export type McpFileStatus = 'waiting' | 'approved' | 'changed' | 'gone' | 'unusable';
+
+/** A server in a repository's .mcp.json, or one approved from it. */
+export interface McpFileEntry {
+  name: string;
+  status: McpFileStatus;
+  /** The version in the file now; absent when it is gone. */
+  file?: McpFileServer;
+  /** What runs get, and the version of the file it was approved from. */
+  approved?: AddedMcpServer;
+  approvedFile?: McpFileServer;
+  /** Approving the version in the file keeps the saved values. */
+  keepsSecrets: boolean;
+  /** A server added in the app has this name, and runs get that one. */
+  overridden: boolean;
+}
+
+/** GET /api/projects/{id}/mcp/servers. */
+export interface ProjectMcpList {
+  added: AddedMcpServer[];
+  file: McpFileEntry[];
+  fileError?: string;
+  /** The names of the global servers. */
+  global: string[];
 }
 
 /** One environment value or header in an add or edit; no value keeps the stored one. */

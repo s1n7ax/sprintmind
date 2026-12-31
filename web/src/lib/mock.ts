@@ -751,6 +751,7 @@ const notify: Record<string, boolean> = {
   skills_update: true,
   ci_failure: true,
   planned_wait: false,
+  mcp_approval: true,
 };
 
 // ---------- event bus ----------
@@ -934,7 +935,7 @@ on('GET', '/api/state', (): AppState => ({
     }
     return w;
   }, {}),
-  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true, ci_failure: true, planned_wait: false, update_failed: true },
+  notifyEvents: { questions_waiting: true, pr_ready: true, run_failed: true, run_paused: true, usage_limited: false, job_done: false, merged: false, manager_notice: true, github_token: true, skills_update: true, ci_failure: true, planned_wait: false, update_failed: true, mcp_approval: true },
   system,
   working: workingList(),
 }));

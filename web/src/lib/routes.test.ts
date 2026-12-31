@@ -55,6 +55,16 @@ describe('skills links', () => {
   });
 });
 
+describe('project settings links', () => {
+  it('open the project they name, also with a server after it', () => {
+    const r = { name: 'settings', tab: 'project', projectId: 7 } as const;
+    expect(parse('#/settings/project/7')).toEqual(r);
+    expect(parse('#/settings/project/7/sentry')).toEqual(r);
+    expect(href(r)).toBe('#/settings/project/7');
+    expect(parse('#/settings/project')).toEqual({ name: 'settings', tab: 'project' });
+  });
+});
+
 describe('BOARD_STATUSES', () => {
   it('is every status but backlog, from Needs input to Failed', () => {
     expect(BOARD_STATUSES).toEqual(['needs_input', 'ready', 'working', 'waiting', 'in_review', 'done', 'failed']);

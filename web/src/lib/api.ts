@@ -20,6 +20,7 @@ import type {
   AddedMcpServer,
   McpServerInput,
   McpServerList,
+  ProjectMcpList,
   NewProjectInput,
   NewProjectResult,
   NotificationPrefs,
@@ -127,6 +128,12 @@ const e = encodeURIComponent;
 /** Encodes a slash-separated path keeping the slashes. */
 function encPath(p: string): string {
   return p.split('/').map(e).join('/');
+}
+
+/** The path of the global MCP servers, or of a project's own: added in the app, or approved from the repository's .mcp.json. */
+function mcpPath(projectId?: number, source: 'app' | 'file' = 'app', name?: string): string {
+  const base = projectId ? `/api/projects/${projectId}/mcp/${source === 'file' ? 'file' : 'servers'}` : '/api/mcp/servers';
+  return name === undefined ? base : `${base}/${e(name)}`;
 }
 
 type Done<K extends string> = Record<K, boolean>;
@@ -246,10 +253,17 @@ export const api = {
   addGitHubToken: (token: string, label = '') => call<GitHubToken>('POST', '/api/github/tokens', { token, label }),
   deleteGitHubToken: (id: number) => call<Done<'deleted'>>('DELETE', `/api/github/tokens/${id}`),
   mcpServers: () => call<McpServerList>('GET', '/api/mcp/servers'),
-  addMcpServer: (s: McpServerInput) => call<AddedMcpServer>('POST', '/api/mcp/servers', s),
-  updateMcpServer: (name: string, s: McpServerInput) => call<AddedMcpServer>('PUT', `/api/mcp/servers/${encodeURIComponent(name)}`, s),
-  deleteMcpServer: (name: string) => call<Done<'deleted'>>('DELETE', `/api/mcp/servers/${encodeURIComponent(name)}`),
-  signInMcpServer: (name: string) => call<{ url: string; redirectUrl: string }>('POST', `/api/mcp/servers/${encodeURIComponent(name)}/sign-in`),
+  projectMcpServers: (projectId: number) => call<ProjectMcpList>('GET', `/api/projects/${projectId}/mcp/servers`),
+  /** Without a project, the server is a global one. */
+  addMcpServer: (s: McpServerInput, projectId?: number) => call<AddedMcpServer>('POST', mcpPath(projectId), s),
+  updateMcpServer: (name: string, s: McpServerInput, projectId?: number, source?: 'app' | 'file') =>
+    call<AddedMcpServer>('PUT', mcpPath(projectId, source, name), s),
+  deleteMcpServer: (name: string, projectId?: number, source?: 'app' | 'file') => call<Done<'deleted'>>('DELETE', mcpPath(projectId, source, name)),
+  signInMcpServer: (name: string, projectId?: number, source?: 'app' | 'file') =>
+    call<{ url: string; redirectUrl: string }>('POST', `${mcpPath(projectId, source, name)}/sign-in`),
+  /** Approves the version hash of a server in the repository's .mcp.json; 409 when the file has another one by now. */
+  approveMcpServer: (projectId: number, name: string, hash: string, s: McpServerInput) =>
+    call<AddedMcpServer>('POST', `${mcpPath(projectId, 'file', name)}/approve`, { ...s, hash }),
   githubRepos: () => call<GitHubRepoGroup[]>('GET', '/api/github/repos'),
   /** New project: creates the GitHub repository and puts it on the board. */
   newProject: (p: NewProjectInput) => call<NewProjectResult>('POST', '/api/github/repos', p),

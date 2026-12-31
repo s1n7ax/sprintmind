@@ -53,14 +53,16 @@
     }
   }
 
-  const projectId = $derived('projectId' in route ? route.projectId : lastProject);
+  // The project the address names; Settings links may name one.
+  const named = $derived('projectId' in route ? route.projectId : undefined);
+  const projectId = $derived(named ?? lastProject);
   const project = $derived(projectId !== null ? app.project(projectId) : undefined);
   const fallback = $derived(project ?? app.state?.projects[0]);
 
   $effect(() => {
     // The address's own route: a Manager link over Settings names a project too.
     const r = router.route;
-    if ('projectId' in r) {
+    if ('projectId' in r && r.projectId !== undefined) {
       lastProject = r.projectId;
       try {
         localStorage.setItem(LAST, String(r.projectId));
@@ -85,7 +87,7 @@
   // The project on screen was deleted (here or on another device): go to
   // another project's board, or the empty "add a project" state.
   $effect(() => {
-    if ('projectId' in route && app.deleted.includes(route.projectId)) router.go({ name: 'home' }, true);
+    if (named !== undefined && app.deleted.includes(named)) router.go({ name: 'home' }, true);
   });
 
   // A project added elsewhere (another device, the API) is not in the loaded
@@ -189,7 +191,7 @@
   {:else if !app.state}
     <div class="page"><p class="muted">Loading…</p></div>
   {:else if route.name === 'settings'}
-    <Settings tab={route.tab} project={fallback} skill={route.skill} file={route.file} />
+    <Settings tab={route.tab} project={named === undefined ? fallback : project} skill={route.skill} file={route.file} />
   {:else if 'projectId' in route && !project}
     <div class="page"><div class="empty"><p>Project not found.</p><button class="btn" type="button" onclick={() => (switching = true)}>Pick a project</button></div></div>
   {:else if project && route.name === 'board'}
