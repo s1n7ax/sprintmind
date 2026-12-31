@@ -36,11 +36,11 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => void provider.close());
 
-/** Commits content as .mcp.json to the default branch of e2e/other. */
+/** Commits content as .mcp.json to the default branch of e2e/tools. */
 function pushFile(content: string) {
   const dir = mkdtempSync(join(tmpdir(), 'mcp-file-'));
   const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=e2e', '-c', 'user.email=e2e@localhost', ...args]);
-  git('clone', '-q', join(process.env.E2E_DIR!, 'repos/e2e/other.git'), '.');
+  git('clone', '-q', join(process.env.E2E_DIR!, 'repos/e2e/tools.git'), '.');
   writeFileSync(join(dir, '.mcp.json'), content);
   git('add', '.mcp.json');
   git('commit', '-qm', 'mcp file');
@@ -53,7 +53,7 @@ test("a project's own MCP servers", async ({ page, request, context }) => {
   const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; name: string; repo: string }[];
   const add = async (repo: string) =>
     projects.find((p) => p.repo === repo) ?? ((await (await request.post('/api/projects', { headers, data: { repo, agent: 'fake' } })).json()) as { id: number; name: string });
-  const project = await add('e2e/other');
+  const project = await add('e2e/tools');
   const another = await add('e2e/demo');
   await page.goto(`/#/login?token=${token}`);
   await expect(page.locator('.pname')).not.toHaveText('Sprintmind');
