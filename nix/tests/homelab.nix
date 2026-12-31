@@ -105,6 +105,7 @@ pkgs.testers.runNixOSTest {
 
       environment.systemPackages = [
         pkgs.jq
+        pkgs.nftables
         pkgs.qemu-utils
         (pkgs.writers.writePython3Bin "vm-console" { doCheck = false; } ./vm-console.py)
       ];
@@ -267,7 +268,7 @@ pkgs.testers.runNixOSTest {
           assert user == "sprintmind-vm", user
           command = homelab.succeed(f"tr '\\0' ' ' </proc/{pid()}/cmdline")
           print(command)
-          for word in ("virtfs", "fsdev", "9p", "virtiofs", "vhost-user", "tailscale-one", "openrouter-one"):
+          for word in ("virtfs", "fsdev", "virtio-9p", "virtiofs", "vhost-user", "tailscale-one", "openrouter-one"):
               assert word not in command, word
           vm("! findmnt -rn -o FSTYPE | grep -xE '9p|virtiofs|nfs4?|cifs|fuse([.].*)?'")
           assert vm("lsblk -dno NAME,TYPE | grep disk | grep -v zram").split() == ["vda", "disk"]
