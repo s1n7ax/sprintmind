@@ -225,6 +225,7 @@ in
     memoryPercent = 100;
     algorithm = "zstd";
   };
+  # One build at a time, next to the agents.
   nix.settings.max-jobs = 1;
   # As on the droplet: auto-deploy deletes old versions by count, and this
   # removes only store files nothing uses.

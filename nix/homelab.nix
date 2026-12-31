@@ -135,7 +135,9 @@ let
           "-nodefaults -no-user-config -display none"
           "-sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny"
           "-machine q35,accel=${cfg.accelerator}"
-          "-cpu max"
+          # Without virtual machines in the VM: they would give an agent more of
+          # the host's kernel to attack.
+          "-cpu max,vmx=off,svm=off"
           "-smp ${toString cfg.cpus}"
           "-m ${toString cfg.memoryGiB}G"
           "-device virtio-rng-pci"
@@ -185,16 +187,6 @@ let
       exec socat -,rawer,escape=0x1d UNIX-CONNECT:${runtimeDir}/console
     '';
   };
-
-  secretFile =
-    args:
-    mkOption (
-      {
-        # A path into the Nix store would be readable by everyone on the host.
-        example = lib.literalExpression ''config.sops.secrets."sprintmind/key".path'';
-      }
-      // args
-    );
 in
 {
   options.services.sprintmind-vm = {
@@ -207,14 +199,17 @@ in
       description = "SSH public keys that sign in as root in the VM, over Tailscale only.";
     };
 
-    tailscaleAuthKeyFile = secretFile {
+    # externalPath: everyone on the host could read a file in the Nix store.
+    tailscaleAuthKeyFile = mkOption {
       type = types.externalPath;
+      example = lib.literalExpression ''config.sops.secrets."sprintmind/tailscale".path'';
       description = "File on this host with the Tailscale auth key the VM joins your tailnet with.";
     };
 
-    openrouterKeyFile = secretFile {
+    openrouterKeyFile = mkOption {
       type = types.nullOr types.externalPath;
       default = null;
+      example = lib.literalExpression ''config.sops.secrets."sprintmind/openrouter".path'';
       description = "File on this host with the OpenRouter API key for Pi runs.";
     };
 
