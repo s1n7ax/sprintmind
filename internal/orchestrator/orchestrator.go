@@ -81,13 +81,16 @@ type Options struct {
 
 // AddedMCP passes runs' calls to the MCP servers added in Settings.
 type AddedMCP interface {
-	// Attach fixes the added servers the run with token gets, as they are
-	// now, and returns their names; browser says whether it holds the
-	// browser slot. logf writes to the run's log why a server was left out
-	// or failed.
-	Attach(ctx context.Context, token string, browser bool, logf func(string)) ([]string, error)
+	// Attach fixes the added servers the run of project with token gets, as
+	// they are now, and returns their names: the global ones and the
+	// project's own. browser says whether it holds the browser slot. logf
+	// writes to the run's log why a server was left out or failed. The app's
+	// clone of the project has just been fetched.
+	Attach(ctx context.Context, token string, project int64, browser bool, logf func(string)) ([]string, error)
 	// Detach ends the run's access to them and stops its local servers.
 	Detach(token string)
+	// RemoveProject deletes the files of a deleted project's servers.
+	RemoveProject(id int64)
 }
 
 // RunInfo describes a starting run to the MCP server.
@@ -162,8 +165,8 @@ type Orchestrator struct {
 	// cleaning marks tickets whose folders freeWorkspace is deleting:
 	// no run or preview of them starts meanwhile.
 	cleaning map[int64]bool
-	// launching counts, by project, the runs inside startRun: they write
-	// into the project's folder before they are active.
+	// launching counts, by project, the runs inside startRun and the fetches
+	// outside one (FetchRepo): they write into the project's folder.
 	launching map[int64]int
 	// opening counts, by ticket, the runs inside startRun: the ticket's
 	// title and idea cannot be edited meanwhile (EditRefusal).

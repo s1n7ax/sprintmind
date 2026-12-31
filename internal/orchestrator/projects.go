@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/fsutil"
 	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
@@ -96,7 +97,8 @@ func (o *Orchestrator) isDeleting(projectID int64) bool {
 
 // DeleteProject deletes a project and everything under it: it stops the
 // project's working runs (and waits for them to end), stops a preview of
-// one of its tickets, deletes its rows, its files and its projects/<id>/
+// one of its tickets, deletes its rows (its own MCP servers' keys and
+// sign-ins too), its files, its MCP servers' folders and its projects/<id>/
 // folder (clone, ticket checkouts, agent homes). Nothing on GitHub changes.
 // While it runs nothing new starts for the project. When a run does not end
 // in time nothing is deleted.
@@ -179,6 +181,9 @@ func (o *Orchestrator) DeleteProject(ctx context.Context, id int64) error {
 	if moved {
 		o.removeProjectFolder(aside)
 	}
+	if o.added != nil {
+		o.added.RemoveProject(id)
+	}
 	o.bus.Publish(Message{Type: "projects", ProjectID: id})
 	return nil
 }
@@ -189,7 +194,7 @@ func (o *Orchestrator) DeleteProject(ctx context.Context, id int64) error {
 func (o *Orchestrator) removeProjectFolder(name string) {
 	root, err := os.OpenRoot(o.cfg.Path("projects"))
 	if err == nil {
-		err = removeAllIn(root, name)
+		err = fsutil.RemoveAllIn(root, name)
 		_ = root.Close()
 	}
 	if err != nil {

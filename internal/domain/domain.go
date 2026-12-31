@@ -795,6 +795,8 @@ const (
 	NotifyPlannedWait NotifyEvent = "planned_wait"
 	// NotifyUpdate: a new app version could not be installed.
 	NotifyUpdate NotifyEvent = "update_failed"
+	// NotifyMCPApproval: a server in a project's MCP file is new or changed.
+	NotifyMCPApproval NotifyEvent = "mcp_approval"
 )
 
 // NotifyEvents lists every notification kind with its default.
@@ -811,6 +813,8 @@ var NotifyEvents = map[NotifyEvent]bool{
 	NotifySkills:    true,
 	NotifyCIFailure: true,
 	NotifyUpdate:    true,
+
+	NotifyMCPApproval: true,
 
 	NotifyPlannedWait: false,
 }
@@ -912,9 +916,57 @@ const (
 	MCPSignInExpired MCPSignInStatus = "sign_in_expired"
 )
 
-// AddedMCPServer is an MCP server added in Settings (ADR 0017). It never
-// carries a secret: Env and Headers list only the names of the values set.
+// MCPSource is where a project MCP server came from.
+type MCPSource string
+
+const (
+	// MCPFromApp: the user added it in Settings.
+	MCPFromApp MCPSource = "app"
+	// MCPFromFile: the user approved it from the project's MCP file.
+	MCPFromFile MCPSource = "file"
+)
+
+// MCPKey names one stored added MCP server: a project's by its row id
+// (never reused), a global one (ID 0) by its name.
+type MCPKey struct {
+	ID   int64
+	Name string
+}
+
+// MCPTransport is how a server in an MCP file is reached.
+type MCPTransport string
+
+const (
+	MCPTransportCommand MCPTransport = "command"
+	MCPTransportHTTP    MCPTransport = "http"
+)
+
+// MCPFileServer is one server as a project's MCP file (.mcp.json) describes
+// it. Env and Headers hold only the names: the app never keeps a value
+// written in the file.
+type MCPFileServer struct {
+	Name      string       `json:"name"`
+	Transport MCPTransport `json:"transport,omitempty"`
+	Command   string       `json:"command,omitempty"`
+	Args      []string     `json:"args"`
+	URL       string       `json:"url,omitempty"`
+	Env       []string     `json:"env"`
+	Headers   []string     `json:"headers"`
+	// Reason says why the app cannot use the server; empty when it can.
+	Reason string `json:"reason,omitempty"`
+	// Hash identifies this exact version; an approval names it.
+	Hash string `json:"hash"`
+}
+
+// AddedMCPServer is an MCP server added in Settings, or approved there from
+// a project's MCP file (ADR 0017, ADR 0024). It never carries a secret: Env
+// and Headers list only the names of the values set.
 type AddedMCPServer struct {
+	// ID, ProjectID and Source are zero for a global server.
+	ID        int64     `json:"-"`
+	ProjectID int64     `json:"-"`
+	Source    MCPSource `json:"source,omitempty"`
+
 	Name    string   `json:"name"`
 	Kind    MCPKind  `json:"kind"`
 	Command string   `json:"command,omitempty"`
@@ -941,6 +993,9 @@ type AddedMCPServer struct {
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
+
+// Key names the stored server.
+func (s AddedMCPServer) Key() MCPKey { return MCPKey{ID: s.ID, Name: s.Name} }
 
 // MCPSecrets are an added server's secret values. They never leave the app:
 // no API returns them and no run sees them.

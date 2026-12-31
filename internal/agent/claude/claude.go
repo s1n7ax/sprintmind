@@ -38,6 +38,9 @@ func Args(spec agent.Spec) []string {
 		"--input-format", "stream-json",
 		"--output-format", "stream-json",
 		"--verbose",
+		// Without it, print mode starts every server of the repository's
+		// .mcp.json without asking (ADR 0024).
+		"--strict-mcp-config",
 	}
 	if len(spec.AllowedTools) > 0 {
 		args = append(args, "--allowedTools", strings.Join(spec.AllowedTools, ","))

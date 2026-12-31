@@ -27,7 +27,7 @@ const signInTimeout = 15 * time.Minute
 
 // flow is a sign-in waiting for the provider's redirect.
 type flow struct {
-	name   string
+	ref    Ref
 	result chan flowResult
 	done   chan error
 }
@@ -49,13 +49,13 @@ func RedirectURL(origin string) string {
 // (protected resource metadata), registers the app as a client unless a
 // client ID is set, and uses PKCE. The login is stored when the provider
 // redirects to CallbackPath.
-func (m *Manager) StartSignIn(ctx context.Context, name, origin string) (string, error) {
-	a, err := m.St.AddedMCP(ctx, name)
+func (m *Manager) StartSignIn(ctx context.Context, r Ref, origin string) (string, error) {
+	a, err := m.find(ctx, r)
 	if err != nil {
 		return "", err
 	}
 	if a.Server.Kind != domain.MCPSignIn {
-		return "", invalid("%s does not use a browser sign-in", name)
+		return "", invalid("%s does not use a browser sign-in", r.Name)
 	}
 	if origin == "" {
 		return "", invalid("the app's address is unknown; open the app in the browser and try again")
@@ -75,7 +75,7 @@ func (m *Manager) StartSignIn(ctx context.Context, name, origin string) (string,
 		return "", invalid("cannot reach %s: %v", a.Server.URL, err)
 	}
 
-	f := &flow{name: name, result: make(chan flowResult, 1), done: make(chan error, 1)}
+	f := &flow{ref: r, result: make(chan flowResult, 1), done: make(chan error, 1)}
 	urls := make(chan string, 1)
 	var saved *domain.MCPOAuth
 	cfg := &auth.AuthorizationCodeHandlerConfig{
@@ -128,7 +128,7 @@ func (m *Manager) StartSignIn(ctx context.Context, name, origin string) (string,
 		}
 		if err == nil {
 			var stored bool
-			stored, err = m.St.SetMCPSignIn(context.WithoutCancel(ctx), name, a.Server.Version, saved, "")
+			stored, err = m.St.SetMCPSignIn(context.WithoutCancel(ctx), a.Server.Key(), a.Server.Version, saved, "")
 			if err == nil && !stored {
 				err = errors.New("the server was changed during the sign-in; sign in again")
 			}
@@ -154,6 +154,10 @@ func (m *Manager) StartSignIn(ctx context.Context, name, origin string) (string,
 			<-flowCtx.Done()
 			m.mu.Lock()
 			delete(m.flows, state)
+			if m.ended == nil {
+				m.ended = map[string]Ref{}
+			}
+			m.ended[state] = r
 			m.mu.Unlock()
 		}()
 		return u, nil
@@ -169,15 +173,16 @@ func (m *Manager) StartSignIn(ctx context.Context, name, origin string) (string,
 }
 
 // Callback finishes the sign-in the provider redirected back to with q,
-// and returns the server's name.
-func (m *Manager) Callback(ctx context.Context, q url.Values) (string, error) {
+// and returns the server it was for, also when it failed; the zero Ref when
+// the app did not start it.
+func (m *Manager) Callback(ctx context.Context, q url.Values) (Ref, error) {
 	state := q.Get("state")
 	m.mu.Lock()
-	f := m.flows[state]
+	f, ended := m.flows[state], m.ended[state]
 	delete(m.flows, state)
 	m.mu.Unlock()
 	if state == "" || f == nil {
-		return "", invalid("this sign-in is no longer waiting; start it again from Settings")
+		return ended, invalid("this sign-in is no longer waiting; start it again from Settings")
 	}
 	r := flowResult{res: &auth.AuthorizationResult{Code: q.Get("code"), State: state, Iss: q.Get("iss")}}
 	if e := q.Get("error"); e != "" {
@@ -187,11 +192,11 @@ func (m *Manager) Callback(ctx context.Context, q url.Values) (string, error) {
 	select {
 	case err := <-f.done:
 		if err != nil {
-			return f.name, invalid("sign-in to %s failed: %v", f.name, err)
+			return f.ref, invalid("sign-in to %s failed: %v", f.ref.Name, err)
 		}
-		return f.name, nil
+		return f.ref, nil
 	case <-ctx.Done():
-		return f.name, ctx.Err()
+		return f.ref, ctx.Err()
 	}
 }
 
@@ -200,16 +205,16 @@ func errSignIn(reason string) error {
 	return fmt.Errorf("%s; sign in again in Settings", reason)
 }
 
-func (m *Manager) tokenLock(name string) *sync.Mutex {
+func (m *Manager) tokenLock(k domain.MCPKey) *sync.Mutex {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.tokMu == nil {
-		m.tokMu = map[string]*sync.Mutex{}
+		m.tokMu = map[domain.MCPKey]*sync.Mutex{}
 	}
-	l := m.tokMu[name]
+	l := m.tokMu[k]
 	if l == nil {
 		l = &sync.Mutex{}
-		m.tokMu[name] = l
+		m.tokMu[k] = l
 	}
 	return l
 }
@@ -220,12 +225,12 @@ func (m *Manager) tokenLock(name string) *sync.Mutex {
 // is used and a refresh is saved for every run; once it was edited or
 // removed, the run refreshes its own copy.
 func (m *Manager) accessToken(ctx context.Context, snap *snapshot) (string, error) {
-	name := snap.server.Name
-	l := m.tokenLock(name)
+	k := snap.server.Key()
+	l := m.tokenLock(k)
 	l.Lock()
 	defer l.Unlock()
 	o, shared := snap.oauth, false
-	if cur, err := m.St.AddedMCP(ctx, name); err == nil && cur.Server.Version == snap.server.Version {
+	if cur, err := m.St.AddedMCP(ctx, k); err == nil && cur.Server.Version == snap.server.Version {
 		if cur.Server.SignInError != "" {
 			return "", errSignIn("the sign-in has expired")
 		}
@@ -240,7 +245,7 @@ func (m *Manager) accessToken(ctx context.Context, snap *snapshot) (string, erro
 	}
 	if o.RefreshToken == "" {
 		if shared {
-			_ = m.St.SetMCPSignInError(ctx, name, snap.server.Version, "the sign-in expired and the provider gave no refresh token")
+			_ = m.St.SetMCPSignInError(ctx, k, snap.server.Version, "the sign-in expired and the provider gave no refresh token")
 		}
 		return "", errSignIn("the sign-in has expired")
 	}
@@ -250,7 +255,7 @@ func (m *Manager) accessToken(ctx context.Context, snap *snapshot) (string, erro
 	t, err := c.TokenSource(hctx, &oauth2.Token{RefreshToken: o.RefreshToken, Expiry: time.Unix(1, 0)}).Token()
 	if err != nil {
 		if shared {
-			_ = m.St.SetMCPSignInError(ctx, name, snap.server.Version, "the sign-in could not be refreshed: "+err.Error())
+			_ = m.St.SetMCPSignInError(ctx, k, snap.server.Version, "the sign-in could not be refreshed: "+err.Error())
 		}
 		return "", errSignIn("the sign-in could not be refreshed")
 	}
@@ -261,8 +266,8 @@ func (m *Manager) accessToken(ctx context.Context, snap *snapshot) (string, erro
 	}
 	snap.oauth = &n
 	if shared {
-		if _, err := m.St.SetMCPSignIn(ctx, name, snap.server.Version, &n, ""); err != nil {
-			m.log().Warn("save refreshed mcp sign-in", "server", name, "err", err)
+		if _, err := m.St.SetMCPSignIn(ctx, k, snap.server.Version, &n, ""); err != nil {
+			m.log().Warn("save refreshed mcp sign-in", "server", k.Name, "project", snap.server.ProjectID, "err", err)
 		}
 	}
 	return n.AccessToken, nil
@@ -271,6 +276,6 @@ func (m *Manager) accessToken(ctx context.Context, snap *snapshot) (string, erro
 // signInRefused marks a sign-in server whose provider refused the token,
 // so Settings asks for a new sign-in.
 func (m *Manager) signInRefused(snap *snapshot, status int) {
-	_ = m.St.SetMCPSignInError(context.Background(), snap.server.Name, snap.server.Version,
+	_ = m.St.SetMCPSignInError(context.Background(), snap.server.Key(), snap.server.Version,
 		fmt.Sprintf("the server refused the sign-in (HTTP %d)", status))
 }

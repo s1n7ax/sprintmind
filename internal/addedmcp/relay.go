@@ -19,6 +19,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
 // PathPrefix is where the MCP listener serves the added servers: one
@@ -52,12 +53,15 @@ type snapshot struct {
 	oauth *domain.MCPOAuth
 }
 
-// Attach fixes the added servers the run with token gets, as they are now,
-// and returns their names. A server that drives a browser is left out
-// unless browser is set; a sign-in server whose login cannot be used is
-// left out, and logf says why. Later edits change nothing for this run.
-func (m *Manager) Attach(ctx context.Context, token string, browser bool, logf func(string)) ([]string, error) {
-	all, err := m.St.AddedMCPs(ctx)
+// Attach fixes the added servers the run of project with token gets, as they
+// are now, and returns their names: the global ones and the project's own,
+// which win over a global one of their name. A server that drives a browser is
+// left out unless browser is set; a sign-in server whose login cannot be used
+// is left out. logf says why a server was left out; a global server never
+// takes the place of a project's one. Later edits change nothing for this
+// run.
+func (m *Manager) Attach(ctx context.Context, token string, project int64, browser bool, logf func(string)) ([]string, error) {
+	cands, err := m.candidates(ctx, project, logf)
 	if err != nil {
 		return nil, err
 	}
@@ -65,28 +69,41 @@ func (m *Manager) Attach(ctx context.Context, token string, browser bool, logf f
 	a := &attachment{m: m, logf: logf, ctx: actx, stop: stop, servers: map[string]*snapshot{},
 		failed: map[string]bool{}, local: map[string]*localProc{}}
 	names := []string{}
-	for _, s := range all {
-		name := s.Server.Name
-		if s.Server.Browser && !browser {
-			continue
+	for _, c := range cands {
+		name := c.Server.Name
+		leftOut := func(why string) {
+			if c.hidesGlobal {
+				why += "; the global server of this name is not used in its place"
+			}
+			logf(fmt.Sprintf("MCP server %s left out: %s", name, why))
 		}
-		if name == domain.AppMCPServer || m.Configured[name].Name != "" {
+		if m.Configured[name].Name != "" || name == domain.AppMCPServer {
 			// The server config gained this name after it was added.
 			logf(fmt.Sprintf("MCP server %s left out: a server of the server config has its name; remove it and add it again under another name", name))
 			continue
 		}
-		snap := &snapshot{server: s.Server, secrets: s.Secrets, oauth: s.OAuth}
-		if s.Server.Kind == domain.MCPSignIn {
+		if c.gone {
+			leftOut("it is no longer in the repository's " + FileName)
+			continue
+		}
+		if c.Server.Browser && !browser {
+			if c.Server.ProjectID != 0 {
+				leftOut("it drives a browser, which this run does not have")
+			}
+			continue
+		}
+		snap := &snapshot{server: c.Server, secrets: c.Secrets, oauth: c.OAuth}
+		if c.Server.Kind == domain.MCPSignIn {
 			tctx, cancel := context.WithTimeout(ctx, refreshTimeout)
 			_, err := m.accessToken(tctx, snap)
 			cancel()
 			if err != nil {
-				logf(fmt.Sprintf("MCP server %s left out: %v", name, err))
+				leftOut(err.Error())
 				continue
 			}
 		}
-		a.servers[s.Server.Name] = snap
-		names = append(names, s.Server.Name)
+		a.servers[name] = snap
+		names = append(names, name)
 	}
 	m.mu.Lock()
 	if m.runs == nil {
@@ -100,6 +117,56 @@ func (m *Manager) Attach(ctx context.Context, token string, browser bool, logf f
 	return names, nil
 }
 
+// candidate is the server a run of a project would get for one name.
+type candidate struct {
+	store.AddedMCP
+	// gone: it was approved from the MCP file, which no longer has it.
+	gone bool
+	// hidesGlobal: a global server has the same name.
+	hidesGlobal bool
+}
+
+// candidates picks, by name, one server for a run of project: the one added
+// to the project in the app, else the one approved from its MCP file, else
+// the global one.
+func (m *Manager) candidates(ctx context.Context, project int64, logf func(string)) ([]candidate, error) {
+	all, err := m.St.AddedMCPs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byName := map[string]candidate{}
+	for _, s := range all {
+		byName[s.Server.Name] = candidate{AddedMCP: s}
+	}
+	if project != 0 {
+		file, err := m.fileAtStart(ctx, project, logf)
+		if err != nil {
+			return nil, err
+		}
+		own, err := m.St.ProjectMCPs(ctx, project)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range own {
+			name := s.Server.Name
+			prev, taken := byName[name]
+			if taken && prev.Server.Source == domain.MCPFromApp {
+				continue
+			}
+			byName[name] = candidate{
+				AddedMCP:    s,
+				gone:        s.File != nil && inFile(file, name) == nil,
+				hidesGlobal: taken,
+			}
+		}
+	}
+	out := make([]candidate, 0, len(byName))
+	for _, name := range slices.Sorted(maps.Keys(byName)) {
+		out = append(out, byName[name])
+	}
+	return out, nil
+}
+
 // Detach ends the run's access to its added servers and stops its local
 // servers.
 func (m *Manager) Detach(token string) {
@@ -107,8 +174,12 @@ func (m *Manager) Detach(token string) {
 	a := m.runs[token]
 	delete(m.runs, token)
 	m.mu.Unlock()
-	if a != nil {
-		a.close()
+	if a == nil {
+		return
+	}
+	a.close()
+	for _, s := range a.servers {
+		m.dropHomeIfRemoved(s.server)
 	}
 }
 
@@ -340,12 +411,12 @@ func (a *attachment) serveLocal(w http.ResponseWriter, r *http.Request, snap *sn
 	p.transport.ServeHTTP(w, r)
 }
 
-// start runs the local server in its own sandbox, with its own home under
-// m.Dir (which keeps its package cache across runs), the sandbox PATH and
+// start runs the local server in its own sandbox, with its own home
+// (which keeps its package cache across runs), the sandbox PATH and
 // its environment values, and pumps its messages to and from p.transport.
 func (a *attachment) start(p *localProc, snap *snapshot) error {
 	m, name := a.m, snap.server.Name
-	home := filepath.Join(m.Dir, name, "home")
+	home := m.home(snap.server)
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return fmt.Errorf("create its home: %w", err)
 	}

@@ -339,6 +339,37 @@ CREATE TABLE IF NOT EXISTS mcp_servers (
 	updated_at TIMESTAMP NOT NULL
 );
 
+-- MCP servers of one project: added in Settings (source app) or approved from
+-- the repository's .mcp.json (source file; ADR 0024). The columns are those of
+-- mcp_servers, the global ones. file_version is the version the user approved,
+-- as JSON; empty for source app. An id is never reused: the server's folder
+-- is named after it.
+CREATE TABLE IF NOT EXISTS project_mcp_servers (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+	source TEXT NOT NULL,
+	name TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	config TEXT NOT NULL,
+	secrets TEXT NOT NULL DEFAULT '{}',
+	oauth TEXT NOT NULL DEFAULT '',
+	sign_in_error TEXT NOT NULL DEFAULT '',
+	version INTEGER NOT NULL DEFAULT 1,
+	file_version TEXT NOT NULL DEFAULT '',
+	created_at TIMESTAMP NOT NULL,
+	updated_at TIMESTAMP NOT NULL,
+	UNIQUE (project_id, source, name)
+);
+
+-- What a project's .mcp.json said when it was last read: its servers without
+-- any value (a JSON array), and why the last read failed (the servers are then
+-- those of the last good one). Nothing here reaches a run.
+CREATE TABLE IF NOT EXISTS project_mcp_files (
+	project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+	servers TEXT NOT NULL DEFAULT '[]',
+	error TEXT NOT NULL DEFAULT ''
+);
+
 -- CI watch's record of one GitHub Actions workflow of a project. watch is
 -- the user's switch for it: NULL follows the default (on for a workflow
 -- with scheduled runs), 0 is off, 1 is on. run_id is the newest failed run

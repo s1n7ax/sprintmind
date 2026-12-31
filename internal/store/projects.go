@@ -127,10 +127,11 @@ type ProjectCounts struct {
 	Jobs          int `json:"jobs"`
 	Schedules     int `json:"schedules"`
 	Conversations int `json:"conversations"`
+	MCPServers    int `json:"mcpServers"` // the project's own
 }
 
-// CountProject counts a project's tickets, jobs, schedules and Manager
-// conversations.
+// CountProject counts a project's tickets, jobs, schedules, Manager
+// conversations and own MCP servers.
 func (s *Store) CountProject(ctx context.Context, id int64) (ProjectCounts, error) {
 	var c ProjectCounts
 	rows, err := s.db.QueryContext(ctx, `SELECT kind, COUNT(*) FROM tickets WHERE project_id = ? GROUP BY kind`, id)
@@ -158,6 +159,9 @@ func (s *Store) CountProject(ctx context.Context, id int64) (ProjectCounts, erro
 	}
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM schedules WHERE project_id = ?`, id).Scan(&c.Schedules); err != nil {
 		return c, fmt.Errorf("count project schedules: %w", err)
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_mcp_servers WHERE project_id = ?`, id).Scan(&c.MCPServers); err != nil {
+		return c, fmt.Errorf("count project mcp servers: %w", err)
 	}
 	return c, nil
 }

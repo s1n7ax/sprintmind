@@ -126,7 +126,7 @@ func TestRunSuccess(t *testing.T) {
 	if err := json.Unmarshal(b, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+	want := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
 		"--dangerously-skip-permissions", "--disallowedTools", "Agent,Task", "--model", "opus", "--effort", "high", "--mcp-config", "/mcp.json",
 		"--append-system-prompt", "be brief", "--resume", "/sess.jsonl"}
 	if !slices.Equal(got.Args, want) {
@@ -264,7 +264,7 @@ func TestContextCancelStops(t *testing.T) {
 // would force the default mode and post a notice if it did.
 func TestArgsWithAllowedTools(t *testing.T) {
 	args := Args(agent.Spec{Model: "opus", AllowedTools: []string{"Bash", "Read", "mcp__sprintmind"}})
-	want := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+	want := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
 		"--allowedTools", "Bash,Read,mcp__sprintmind", "--disallowedTools", "Agent,Task", "--model", "opus"}
 	if !slices.Equal(args, want) {
 		t.Errorf("args = %q", args)
