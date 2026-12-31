@@ -91,7 +91,7 @@ sudo nixos-rebuild switch --flake .#server
 
 The first rebuild takes longer than usual: it builds the VM's disk image. Then the VM starts, joins your tailnet and starts the app, which takes a few minutes more. In the Tailscale admin console, it shows up as `sprintmind`.
 
-If it does not show up, look at it from the homelab. This opens the VM's console, signed in as root, without any network:
+If it does not show up, look at it from the homelab. `journalctl -u sprintmind-vm` says why the VM does not run; `failed to initialize kvm` means that virtualization is off in the firmware. When it does run, this opens the VM's console, signed in as root, without any network:
 
 ```sh
 sudo sprintmind-vm-console    # Enter shows the prompt, Ctrl-] leaves
