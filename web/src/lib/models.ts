@@ -4,8 +4,17 @@
 
 import type { AgentKind, Platform } from './types';
 
-/** Short chip label for a model id: "opus" → "Opus", "deepseek/deepseek-v4.1-flash" → "deepseek-v4.1-flash". */
+/** Cursor's Auto by model value: its default mode, and each Auto mode. */
+const AUTO_LABEL: Record<string, string> = {
+  'cursor/auto-smart': 'Auto',
+  'cursor/auto-smart@balanced': 'Auto Balance',
+  'cursor/auto-smart@intelligence': 'Auto Intelligence',
+  'cursor/auto-smart@cost': 'Auto Cost',
+};
+
+/** Short chip label for a model id: "opus" → "Opus", "deepseek/deepseek-v4.1-flash" → "deepseek-v4.1-flash", "cursor/auto-smart@cost" → "Auto Cost". */
 export function modelLabel(id: string): string {
+  if (Object.hasOwn(AUTO_LABEL, id)) return AUTO_LABEL[id];
   const base = id.includes('/') ? id.slice(id.lastIndexOf('/') + 1) : id;
   return id.includes('/') ? base : base.charAt(0).toUpperCase() + base.slice(1);
 }

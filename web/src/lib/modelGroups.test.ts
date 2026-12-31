@@ -7,7 +7,7 @@ const agents: AgentInfo[] = [
   {
     kind: 'pi',
     label: 'Pi',
-    models: ['openai/gpt-5.5', 'deepseek/deepseek-v4.1-flash', 'chatgpt/gpt-6.2-sol', 'chatgpt/gpt-5.5', 'cursor/auto-smart'],
+    models: ['openai/gpt-5.5', 'deepseek/deepseek-v4.1-flash', 'chatgpt/gpt-6.2-sol', 'chatgpt/gpt-5.5', 'cursor/auto-smart@balanced', 'cursor/auto-smart@intelligence', 'cursor/auto-smart@cost'],
     efforts: ['off', 'low', 'medium', 'high', 'xhigh'],
   },
 ];
@@ -25,7 +25,11 @@ describe('Model picker groups', () => {
       { id: 'chatgpt/gpt-6.2-sol', label: 'gpt-6.2-sol' },
       { id: 'chatgpt/gpt-5.5', label: 'gpt-5.5' },
     ]);
-    expect(groups[2].models).toEqual([{ id: 'cursor/auto-smart', label: 'auto-smart' }]);
+    expect(groups[2].models).toEqual([
+      { id: 'cursor/auto-smart@balanced', label: 'Auto Balance' },
+      { id: 'cursor/auto-smart@intelligence', label: 'Auto Intelligence' },
+      { id: 'cursor/auto-smart@cost', label: 'Auto Cost' },
+    ]);
     expect(groups[3].models.map((m) => m.id)).toEqual(['openai/gpt-5.5', 'deepseek/deepseek-v4.1-flash']);
   });
 
