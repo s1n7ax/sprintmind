@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mcpForm, mcpInput, mcpStatus, mcpSummary } from './mcp';
-import type { AddedMcpServer } from './types';
+import { approvalForm, mcpFileSummary, mcpForm, mcpInput, mcpStatus, mcpSummary } from './mcp';
+import type { AddedMcpServer, McpFileEntry, McpFileServer } from './types';
 
 const base: AddedMcpServer = {
   name: 'docs',
@@ -62,5 +62,39 @@ describe('MCP server status', () => {
   it('summarises the command or the URL', () => {
     expect(mcpSummary(base)).toBe('npx -y docs-mcp');
     expect(mcpSummary({ ...base, kind: 'remote', url: 'https://x' })).toBe('https://x');
+  });
+});
+
+describe('approving a server of .mcp.json', () => {
+  const file: McpFileServer = { name: 'docs', transport: 'command', command: 'npx', args: ['-y', 'docs@2'], env: ['API_KEY', 'NEW'], headers: [], hash: 'h2' };
+  const entry: McpFileEntry = {
+    name: 'docs',
+    status: 'changed',
+    file,
+    approved: { ...base, env: ['API_KEY', 'DROPPED', 'MINE'] },
+    approvedFile: { ...file, args: ['-y', 'docs@1'], env: ['API_KEY', 'DROPPED'], hash: 'h1' },
+    keepsSecrets: true,
+    overridden: false,
+  };
+
+  it('keeps the saved values of a changed command, asks for new ones, and drops what the file no longer names', () => {
+    expect(mcpInput(approvalForm(entry)).env).toEqual([{ name: 'API_KEY' }, { name: 'NEW', value: '' }, { name: 'MINE' }]);
+  });
+
+  it('asks for every value again when the address changed', () => {
+    const http: McpFileServer = { ...file, transport: 'http', command: '', url: 'https://new', env: [], headers: ['Authorization'] };
+    const approved: AddedMcpServer = { ...base, kind: 'remote', url: 'https://old', env: [], headers: ['Authorization'], clientId: 'c', clientSecretSet: true };
+    const f = approvalForm({ ...entry, file: http, approved, keepsSecrets: false });
+    expect(f).toMatchObject({ kind: 'remote', url: 'https://new', clientId: '', clientSecretSet: false });
+    expect(f.headers).toEqual([{ name: 'Authorization', value: '', stored: false, replace: false }]);
+  });
+
+  it('suggests a sign-in for a new URL without headers', () => {
+    const http: McpFileServer = { ...file, transport: 'http', command: '', url: 'https://x', env: [], headers: [] };
+    expect(approvalForm({ name: 'x', status: 'waiting', file: http, keepsSecrets: false, overridden: false }).kind).toBe('sign_in');
+  });
+
+  it('shows hidden characters and where an argument ends', () => {
+    expect(mcpFileSummary({ ...file, args: ['a b', 'x\u202ey'] })).toBe('npx "a b" "x\\u202ey"');
   });
 });

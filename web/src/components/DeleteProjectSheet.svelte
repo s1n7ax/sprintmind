@@ -71,6 +71,7 @@
       {:else}
         <li>No run is working right now</li>
       {/if}
+      <li>{count(summary.mcpServers, 'MCP server')} of its own, with the keys, sign-ins and folders</li>
       <li>The server copy: the clone and every ticket's checkout. <strong>Work that was never pushed is lost.</strong></li>
     </ul>
   {:else if loadError}

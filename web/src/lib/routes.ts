@@ -14,8 +14,9 @@ export type Route =
   /**
    * No tab means the first one (Accounts). skill and file belong to the Skills tab: skill names a skill, or
    * AGENTS.md, Subagents or Commands as ~instructions, ~agents, ~commands (no skill name starts with ~).
+   * projectId belongs to the Project tab: the project it opens instead of the last one.
    */
-  | { name: 'settings'; tab?: string; skill?: string; file?: string }
+  | { name: 'settings'; tab?: string; projectId?: number; skill?: string; file?: string }
   | { name: 'home' };
 
 /** Parses a location hash into a route. */
@@ -38,6 +39,8 @@ export function parse(hash: string): Route {
   // Skills was a page of its own: #/skills/… opens the same thing in Settings.
   if (a === 'skills') return skillsRoute(parts.slice(1));
   if (a === 'settings' && b === 'skills') return skillsRoute(parts.slice(2));
+  // Anything after the project (a notification's link names the server) opens the same.
+  if (a === 'settings' && b === 'project' && c && /^\d+$/.test(c)) return { name: 'settings', tab: b, projectId: +c };
   if (a === 'settings') return b ? { name: 'settings', tab: b } : { name: 'settings' };
   return { name: 'home' };
 }
@@ -62,7 +65,7 @@ export function href(r: Route): string {
       if (r.conversationKey) return `#/p/${r.projectId}/manager/new-${r.conversationKey}`;
       return r.conversationId ? `#/p/${r.projectId}/manager/${r.conversationId}` : `#/p/${r.projectId}/manager`;
     case 'settings':
-      return ['#/settings', r.tab, r.skill && encodeURIComponent(r.skill), r.file?.split('/').map(encodeURIComponent).join('/')].filter(Boolean).join('/');
+      return ['#/settings', r.tab, r.projectId, r.skill && encodeURIComponent(r.skill), r.file?.split('/').map(encodeURIComponent).join('/')].filter(Boolean).join('/');
     case 'home':
       return '#/';
   }

@@ -1,6 +1,6 @@
 // The MCP servers section of Settings: labels, statuses and the add/edit form.
 
-import type { AddedMcpServer, McpKind, McpSecretInput, McpServerInput } from './types';
+import type { AddedMcpServer, McpFileEntry, McpFileServer, McpKind, McpSecretInput, McpServerInput } from './types';
 
 export const MCP_KINDS: { value: McpKind; label: string }[] = [
   { value: 'command', label: 'Local command' },
@@ -28,6 +28,34 @@ export function mcpStatus(s: AddedMcpServer): { label: string; tone: 'ok' | 'war
 /** One line describing what a server runs or reaches. */
 export function mcpSummary(s: AddedMcpServer): string {
   return s.kind === 'command' ? [s.command, ...s.args].join(' ') : (s.url ?? '');
+}
+
+/** What the badge of a server in the repository's .mcp.json says. */
+export function mcpFileStatus(e: McpFileEntry): { label: string; tone: 'ok' | 'warn' | 'bad' } {
+  switch (e.status) {
+    case 'waiting':
+      return { label: 'Waiting for approval', tone: 'warn' };
+    case 'changed':
+      return { label: 'Changed in the file', tone: 'warn' };
+    case 'gone':
+      return { label: 'Gone from the file', tone: 'bad' };
+    case 'unusable':
+      return { label: 'Cannot be used', tone: 'bad' };
+    default:
+      return { label: 'Approved', tone: 'ok' };
+  }
+}
+
+/** A text from the file as it is: anything but plain visible characters is quoted and escaped, so nothing hides in it. */
+export function shown(s: string): string {
+  if (/^[\x21-\x7e]+$/.test(s)) return s;
+  return JSON.stringify(s).replace(/[^\x20-\x7e]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+
+/** One line with all that one version of a server in the file runs or reaches. */
+export function mcpFileSummary(f: McpFileServer): string {
+  if (f.transport === 'command') return [f.command ?? '', ...f.args].map(shown).join(' ');
+  return shown(f.url || f.command || '');
 }
 
 /**
@@ -75,6 +103,31 @@ export function mcpForm(s?: AddedMcpServer): McpForm {
     clientSecretValue: '',
     browser: s?.browser ?? false,
   };
+}
+
+/** The form that approves the version of e in the file: it asks for each value the file names and the app does not have for it. */
+export function approvalForm(e: McpFileEntry): McpForm {
+  const file = e.file!;
+  const f = mcpForm(e.approved);
+  const rows = (names: string[], saved: string[] = [], before: string[] = []): SecretRow[] => {
+    const kept = e.keepsSecrets ? saved : [];
+    // A value the user added next to the file's own stays too.
+    const extra = kept.filter((n) => !before.includes(n) && !names.includes(n));
+    return [...names, ...extra].map((name) => ({ name, value: '', stored: kept.includes(name), replace: false }));
+  };
+  f.name = e.name;
+  f.command = file.command ?? '';
+  f.args = file.args.join('\n');
+  f.url = file.url ?? '';
+  f.env = rows(file.env, e.approved?.env, e.approvedFile?.env);
+  f.headers = rows(file.headers, e.approved?.headers, e.approvedFile?.headers);
+  if (file.transport === 'command') f.kind = 'command';
+  else if (!e.approved || e.approved.kind === 'command') f.kind = file.headers.length ? 'remote' : 'sign_in';
+  if (!e.keepsSecrets) {
+    f.clientId = '';
+    f.clientSecretSet = false;
+  }
+  return f;
 }
 
 function secrets(rows: SecretRow[]): McpSecretInput[] {

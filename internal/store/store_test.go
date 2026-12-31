@@ -658,3 +658,62 @@ func TestDeletedScheduleFreesItsJobs(t *testing.T) {
 		t.Fatalf("job = %+v, %v", got, err)
 	}
 }
+
+// A database from before project MCP servers keeps every global one with its
+// secrets and sign-in, and the version before still reads them: the tables of
+// a project's own are new ones.
+func TestProjectMCPServersLeaveGlobalOnesAlone(t *testing.T) {
+	path := t.TempDir() + "/db.sqlite"
+	old, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(`CREATE TABLE mcp_servers (
+		name TEXT PRIMARY KEY, kind TEXT NOT NULL, config TEXT NOT NULL, secrets TEXT NOT NULL DEFAULT '{}',
+		oauth TEXT NOT NULL DEFAULT '', sign_in_error TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1,
+		created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL);
+		INSERT INTO mcp_servers(name, kind, config, secrets, oauth, version, created_at, updated_at) VALUES
+		('sentry', 'remote', '{"url":"https://s.example/mcp"}', '{"headers":{"Authorization":"Bearer k"}}', '', 3, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+		('tracker', 'sign_in', '{"url":"https://t.example/mcp"}', '{}', '{"accessToken":"a","refreshToken":"r"}', 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00')`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	p, err := s.CreateProject(ctx, domain.Project{Name: "p", Repo: "a/p", DefaultBranch: "main", Agent: domain.AgentClaude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := s.CreateAddedMCP(ctx, domain.AddedMCPServer{ProjectID: p.ID, Source: domain.MCPFromApp, Name: "sentry", Kind: domain.MCPRemote},
+		domain.MCPSecrets{Headers: map[string]string{"Authorization": "Bearer own"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMCPFile(ctx, p.ID, MCPFile{Servers: []domain.MCPFileServer{{Name: "x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteProject(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddedMCP(ctx, own.Key()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a deleted project's server: %v", err)
+	}
+	if f, err := s.MCPFile(ctx, p.ID); err != nil || len(f.Servers) != 0 {
+		t.Fatalf("a deleted project's file = %+v, %v", f, err)
+	}
+	all, err := s.AddedMCPs(ctx)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("global servers = %+v, %v", all, err)
+	}
+	if g := all[0]; g.Server.Name != "sentry" || g.Server.Version != 3 || g.Server.URL != "https://s.example/mcp" || g.Secrets.Headers["Authorization"] != "Bearer k" {
+		t.Fatalf("sentry = %+v", g)
+	}
+	if g := all[1]; g.OAuth == nil || g.OAuth.RefreshToken != "r" || g.Server.SignIn != domain.MCPSignedIn {
+		t.Fatalf("tracker = %+v", g)
+	}
+}

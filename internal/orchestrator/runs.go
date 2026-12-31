@@ -248,7 +248,7 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask userMe
 		// A server that cannot be used never stops the run: it is left
 		// out, and the run's log says why.
 		logCtx := context.WithoutCancel(ctx)
-		names, err := o.added.Attach(ctx, ar.token, browser, func(line string) { o.event(logCtx, ar, domain.EventSystem, line) })
+		names, err := o.added.Attach(ctx, ar.token, p.ID, browser, func(line string) { o.event(logCtx, ar, domain.EventSystem, line) })
 		if err != nil {
 			o.event(logCtx, ar, domain.EventSystem, "added MCP servers left out: "+err.Error())
 		}

@@ -679,6 +679,7 @@
               <button class="btn danger" type="button" onclick={() => askDelete(p)}><Icon name="trash" size={18} /> Delete project</button>
             </div>
           </section>
+          {#key p.id}<McpServers project={p} />{/key}
           <section class="panel">
             <h2>CI watch</h2>
             <ul class="toggles">
@@ -721,7 +722,7 @@
             {/if}
           </section>
         {:else}
-          <section class="panel"><p class="muted small">No projects yet.</p></section>
+          <section class="panel"><p class="muted small">{s.projects.length ? 'Project not found. Pick another one at the top.' : 'No projects yet.'}</p></section>
         {/if}
       {:else if current === 'notifications'}
         <section class="panel">

@@ -14,6 +14,7 @@ import (
 
 	"github.com/s1n7ax/sprintmind/internal/agent"
 	"github.com/s1n7ax/sprintmind/internal/domain"
+	"github.com/s1n7ax/sprintmind/internal/fsutil"
 )
 
 // plant gives a ticket id a clone and an agent home with a file in each.
@@ -419,7 +420,7 @@ func TestRemoveAllInUnreadableFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	if err := removeAllIn(root, "7"); err != nil {
+	if err := fsutil.RemoveAllIn(root, "7"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(filepath.Join(dir, "7")); err == nil {

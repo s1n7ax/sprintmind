@@ -1,5 +1,7 @@
-// Package addedmcp keeps the MCP servers added in Settings (ADR 0017) and
-// passes runs' calls to them. A run's MCP config holds only an endpoint of
+// Package addedmcp keeps the MCP servers added in Settings (ADR 0017), the
+// global ones and each project's own, and passes runs' calls to them. A
+// project's own can also come from its repository's MCP file, once the user
+// approved them (ADR 0024). A run's MCP config holds only an endpoint of
 // the app's MCP listener per server and the run's bearer token: the app adds
 // a remote server's headers or sign-in token on the way out, and starts a
 // local server in a sandbox of its own, so no secret reaches an agent.
@@ -22,6 +24,10 @@ import (
 	"github.com/s1n7ax/sprintmind/internal/store"
 )
 
+// ErrFileChanged is returned by Approve when the MCP file no longer holds
+// the version the user saw.
+var ErrFileChanged = errors.New("the server changed in the repository's " + FileName + " meanwhile; look at the version it has now")
+
 // ErrInvalid marks a refused change; its text says why.
 var ErrInvalid = errors.New("invalid")
 
@@ -35,9 +41,20 @@ type Manager struct {
 	St *store.Store
 	// Configured are the MCP servers of the server config, by name.
 	Configured map[string]domain.ConfiguredMCPServer
-	// Dir holds each local server's own home and package cache,
+	// Dir holds each global local server's own home and package cache,
 	// <Dir>/<name>/home.
 	Dir string
+	// ProjectDir holds those of the projects' own servers,
+	// <ProjectDir>/<project>/<row id>/home.
+	ProjectDir string
+	// Fetch brings the app's clone of a project's repository up to date, and
+	// ReadFile returns the MCP file on the default branch as that clone has
+	// it (nil when there is none). A nil ReadFile leaves MCP files unread.
+	Fetch    func(ctx context.Context, p domain.Project) error
+	ReadFile func(ctx context.Context, p domain.Project) ([]byte, error)
+	// Notify tells the user about a server that is new or changed in a
+	// project's MCP file; nil tells nobody.
+	Notify func(ctx context.Context, title, body, url string)
 	// PATH is $PATH of a local server; its command is looked up in it.
 	PATH string
 	// Wrap confines a local server to a sandbox that sees home (read-write)
@@ -50,10 +67,28 @@ type Manager struct {
 	// Now is the clock; tests replace it.
 	Now func() time.Time
 
-	mu    sync.Mutex
-	runs  map[string]*attachment // by run token
-	flows map[string]*flow       // pending sign-ins, by OAuth state
-	tokMu map[string]*sync.Mutex // serialises token refreshes, by server
+	mu      sync.Mutex
+	runs    map[string]*attachment        // by run token
+	flows   map[string]*flow              // pending sign-ins, by OAuth state
+	signIns map[string]Ref                // the server of every sign-in started, by OAuth state
+	tokMu   map[domain.MCPKey]*sync.Mutex // serialises token refreshes, by server
+	fileMu  map[int64]*sync.Mutex         // serialises reads of a project's MCP file
+}
+
+// lockKey locks the mutex locks keeps for k and returns its unlock.
+func lockKey[K comparable](m *Manager, locks *map[K]*sync.Mutex, k K) (unlock func()) {
+	m.mu.Lock()
+	if *locks == nil {
+		*locks = map[K]*sync.Mutex{}
+	}
+	l := (*locks)[k]
+	if l == nil {
+		l = &sync.Mutex{}
+		(*locks)[k] = l
+	}
+	m.mu.Unlock()
+	l.Lock()
+	return l.Unlock
 }
 
 func (m *Manager) now() time.Time {
@@ -75,6 +110,26 @@ func (m *Manager) log() *slog.Logger {
 		return m.Log
 	}
 	return slog.Default()
+}
+
+// Ref names an added MCP server the way the user does: a global one, or with
+// Project set that project's own from Source.
+type Ref struct {
+	Project int64
+	Source  domain.MCPSource
+	Name    string
+}
+
+func refOf(s domain.AddedMCPServer) Ref {
+	return Ref{Project: s.ProjectID, Source: s.Source, Name: s.Name}
+}
+
+// find returns the server r names, with its secrets.
+func (m *Manager) find(ctx context.Context, r Ref) (store.AddedMCP, error) {
+	if r.Project == 0 {
+		return m.St.AddedMCP(ctx, domain.MCPKey{Name: r.Name})
+	}
+	return m.St.ProjectMCP(ctx, r.Project, r.Source, r.Name)
 }
 
 // Secret is one environment value or header in an add or edit. A nil
@@ -100,20 +155,23 @@ type Input struct {
 	Browser      bool           `json:"browser"`
 }
 
-// List is what Settings shows: the server-config servers, read-only, and
-// the added ones, without secrets.
+// List is what Settings shows of the global servers: the server-config ones,
+// read-only, and the added ones, without secrets.
 type List struct {
 	Configured []domain.ConfiguredMCPServer `json:"configured"`
 	Added      []domain.AddedMCPServer      `json:"added"`
 }
 
-// List returns every MCP server runs may get.
+// List returns the MCP servers the runs of every project may get.
 func (m *Manager) List(ctx context.Context) (List, error) {
-	added, err := m.St.AddedMCPServers(ctx)
+	all, err := m.St.AddedMCPs(ctx)
 	if err != nil {
 		return List{}, err
 	}
-	l := List{Configured: []domain.ConfiguredMCPServer{}, Added: added}
+	l := List{Configured: []domain.ConfiguredMCPServer{}, Added: []domain.AddedMCPServer{}}
+	for _, a := range all {
+		l.Added = append(l.Added, a.Server)
+	}
 	for _, c := range m.Configured {
 		l.Configured = append(l.Configured, c)
 	}
@@ -235,8 +293,9 @@ func (m *Manager) merge(in Input, old domain.MCPSecrets) (domain.AddedMCPServer,
 	return srv, sec, err
 }
 
-// Add stores a new server. Runs that start afterwards get it.
-func (m *Manager) Add(ctx context.Context, in Input) (domain.AddedMCPServer, error) {
+// Add stores a new server: a global one, or with project set that project's
+// own. Runs that start afterwards get it.
+func (m *Manager) Add(ctx context.Context, project int64, in Input) (domain.AddedMCPServer, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if err := m.checkName(in.Name); err != nil {
 		return domain.AddedMCPServer{}, err
@@ -245,7 +304,10 @@ func (m *Manager) Add(ctx context.Context, in Input) (domain.AddedMCPServer, err
 	if err != nil {
 		return srv, err
 	}
-	out, err := m.St.CreateAddedMCP(ctx, srv, sec)
+	if project != 0 {
+		srv.ProjectID, srv.Source = project, domain.MCPFromApp
+	}
+	out, err := m.St.CreateAddedMCP(ctx, srv, sec, nil)
 	if errors.Is(err, store.ErrDuplicate) {
 		return out, invalid("an MCP server named %q already exists", in.Name)
 	}
@@ -254,27 +316,50 @@ func (m *Manager) Add(ctx context.Context, in Input) (domain.AddedMCPServer, err
 
 // Update replaces a server's settings; a secret sent without a value keeps
 // the stored one. Changing what a sign-in belongs to (the kind, the URL or
-// the OAuth client) drops the sign-in. Runs already working keep what they
-// started with.
-func (m *Manager) Update(ctx context.Context, name string, in Input) (domain.AddedMCPServer, error) {
-	cur, err := m.St.AddedMCP(ctx, name)
+// the OAuth client) drops the sign-in. Of a server from an MCP file, the
+// command, its arguments and the URL stay as approved. Runs already working
+// keep what they started with.
+func (m *Manager) Update(ctx context.Context, r Ref, in Input) (domain.AddedMCPServer, error) {
+	cur, err := m.find(ctx, r)
 	if err != nil {
 		return domain.AddedMCPServer{}, err
 	}
-	if n := strings.TrimSpace(in.Name); n != "" && n != name {
+	if n := strings.TrimSpace(in.Name); n != "" && n != r.Name {
 		return domain.AddedMCPServer{}, invalid("a server cannot be renamed; remove it and add it again under the new name")
 	}
-	in.Name = name
+	in.Name = r.Name
+	if cur.File != nil {
+		if in, err = fromFile(in, *cur.File); err != nil {
+			return domain.AddedMCPServer{}, err
+		}
+	}
 	srv, sec, err := m.merge(in, cur.Secrets)
 	if err != nil {
 		return srv, err
 	}
-	o := cur.Server
-	clear := srv.Kind != o.Kind || srv.URL != o.URL || srv.ClientID != o.ClientID || sec.ClientSecret != cur.Secrets.ClientSecret
-	return m.St.UpdateAddedMCP(ctx, srv, sec, clear)
+	return m.replace(ctx, cur, srv, sec, nil)
 }
 
-// Remove deletes a server. Runs already working keep it until they end.
-func (m *Manager) Remove(ctx context.Context, name string) error {
-	return m.St.DeleteAddedMCP(ctx, name)
+// replace stores srv and sec in place of cur, dropping the sign-in when what
+// it belongs to changed. file is a newly approved version, or nil.
+func (m *Manager) replace(ctx context.Context, cur store.AddedMCP, srv domain.AddedMCPServer, sec domain.MCPSecrets, file *domain.MCPFileServer) (domain.AddedMCPServer, error) {
+	o := cur.Server
+	srv.ID, srv.ProjectID, srv.Source = o.ID, o.ProjectID, o.Source
+	clear := srv.Kind != o.Kind || srv.URL != o.URL || srv.ClientID != o.ClientID || sec.ClientSecret != cur.Secrets.ClientSecret
+	return m.St.UpdateAddedMCP(ctx, srv, sec, file, clear)
+}
+
+// Remove deletes a server with its secrets and sign-in; for one from an MCP
+// file that takes the approval back. Runs already working keep it until they
+// end; a project server's folder goes when the last of them did.
+func (m *Manager) Remove(ctx context.Context, r Ref) error {
+	cur, err := m.find(ctx, r)
+	if err != nil {
+		return err
+	}
+	if err := m.St.DeleteAddedMCP(ctx, cur.Server.Key()); err != nil {
+		return err
+	}
+	m.dropHome(cur.Server)
+	return nil
 }

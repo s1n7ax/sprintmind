@@ -172,6 +172,15 @@ func (s *Server) Handler() http.Handler {
 	h("PUT /api/mcp/servers/{name}", s.updateMCPServer)
 	h("DELETE /api/mcp/servers/{name}", s.deleteMCPServer)
 	h("POST /api/mcp/servers/{name}/sign-in", s.signInMCPServer)
+	h("GET /api/projects/{id}/mcp/servers", s.listProjectMCP)
+	h("POST /api/projects/{id}/mcp/servers", s.addMCPServer)
+	h("PUT /api/projects/{id}/mcp/servers/{name}", s.updateMCPServer)
+	h("DELETE /api/projects/{id}/mcp/servers/{name}", s.deleteMCPServer)
+	h("POST /api/projects/{id}/mcp/servers/{name}/sign-in", s.signInMCPServer)
+	h("POST /api/projects/{id}/mcp/file/{name}/approve", s.approveMCPServer)
+	h("PUT /api/projects/{id}/mcp/file/{name}", s.updateMCPServer)
+	h("DELETE /api/projects/{id}/mcp/file/{name}", s.deleteMCPServer)
+	h("POST /api/projects/{id}/mcp/file/{name}/sign-in", s.signInMCPServer)
 	h("GET "+addedmcp.CallbackPath, s.mcpOAuthCallback)
 	h("GET /api/settings", s.getSettings)
 	h("PUT /api/settings", s.putSettings)
@@ -265,7 +274,7 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		code = http.StatusNotFound
 	case errors.Is(err, orchestrator.ErrInvalid), errors.Is(err, skills.ErrInvalid), errors.Is(err, addedmcp.ErrInvalid), errors.Is(err, chatgpt.ErrInvalid), errors.Is(err, cursor.ErrInvalid):
 		code = http.StatusBadRequest
-	case errors.Is(err, orchestrator.ErrNotActive), errors.Is(err, orchestrator.ErrRunEnded), errors.Is(err, orchestrator.ErrNotDelivered), errors.Is(err, orchestrator.ErrBusy), errors.Is(err, orchestrator.ErrStarted):
+	case errors.Is(err, orchestrator.ErrNotActive), errors.Is(err, orchestrator.ErrRunEnded), errors.Is(err, orchestrator.ErrNotDelivered), errors.Is(err, orchestrator.ErrBusy), errors.Is(err, orchestrator.ErrStarted), errors.Is(err, addedmcp.ErrFileChanged):
 		code = http.StatusConflict
 	case errors.Is(err, orchestrator.ErrDraining):
 		code = http.StatusServiceUnavailable

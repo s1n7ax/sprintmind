@@ -99,6 +99,14 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	host := &Host{St: st, GH: gh}
 	mcp := mcpserver.New(host)
 	added := newAddedMCP(cfg, st, log)
+	added.Notify = func(ctx context.Context, title, body, url string) {
+		// The change is recorded as told by now, and a slow push service must
+		// not hold up the run or the Settings page that found it.
+		go notifier.Notify(context.WithoutCancel(ctx), domain.NotifyMCPApproval, title, body, url)
+	}
+	if err := added.SweepHomes(ctx); err != nil {
+		log.Warn("delete removed mcp servers' folders", "err", err)
+	}
 	opts := orchestrator.Options{
 		Config: cfg, Store: st, GitHub: gh, Runners: runners, Notifier: notifier, Skills: sk, ChatGPT: cg, Cursor: ck, Log: log, Bus: bus,
 		DiskFreed: sys.RefreshDisk,
@@ -133,6 +141,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	}
 	orch := orchestrator.New(opts)
 	host.O = orch
+	added.Fetch, added.ReadFile = orch.FetchRepo, orch.MCPFile
 	go loadPiImageModels(ctx, cfg, orch, log)
 	go sys.Run(ctx)
 
@@ -287,8 +296,9 @@ func loadPiImageModels(ctx context.Context, cfg config.Config, orch *orchestrato
 
 // newAddedMCP keeps the MCP servers added in Settings (ADR 0017). Each run
 // starts its own copy of a local server in a sandbox of its own, which sees
-// only the server's home under <dataDir>/mcp/ and the system paths: no
-// ticket clone and no agent home.
+// only the server's home under <dataDir>/mcp/ (a project's own server:
+// <dataDir>/mcp-projects/) and the system paths: no ticket clone and no agent
+// home.
 func newAddedMCP(cfg config.Config, st *store.Store, log *slog.Logger) *addedmcp.Manager {
 	configured := map[string]domain.ConfiguredMCPServer{}
 	for name, s := range cfg.MCPServers {
@@ -298,7 +308,7 @@ func newAddedMCP(cfg config.Config, st *store.Store, log *slog.Logger) *addedmcp
 		}
 		configured[name] = domain.ConfiguredMCPServer{Name: name, Kind: kind, Browser: slices.Contains(cfg.BrowserMCPServers, name)}
 	}
-	m := &addedmcp.Manager{St: st, Configured: configured, Dir: cfg.Path("mcp"), PATH: cfg.SandboxPATH, Log: log}
+	m := &addedmcp.Manager{St: st, Configured: configured, Dir: cfg.Path("mcp"), ProjectDir: cfg.Path("mcp-projects"), PATH: cfg.SandboxPATH, Log: log}
 	if cfg.Sandbox {
 		m.Wrap = func(home string) func(argv, env []string) ([]string, []string) {
 			return sandbox.Config{Bwrap: cfg.BwrapBin, Workdir: home, ReadWrite: []string{home}, ReadOnly: cfg.SandboxPaths}.Wrap()

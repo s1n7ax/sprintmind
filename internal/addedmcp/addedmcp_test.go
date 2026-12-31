@@ -72,6 +72,7 @@ func newManager(t *testing.T) *Manager {
 		St:         st,
 		Configured: map[string]domain.ConfiguredMCPServer{"playwright": {Name: "playwright", Kind: domain.MCPCommand, Browser: true}},
 		Dir:        t.TempDir(),
+		ProjectDir: filepath.Join(t.TempDir(), "mcp-projects"),
 		PATH:       os.Getenv("PATH"),
 		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
@@ -88,25 +89,25 @@ func TestNamesAreRefused(t *testing.T) {
 		"Bad Name":   "lowercase letters",
 		"":           "lowercase letters",
 	} {
-		_, err := m.Add(ctx, Input{Name: name, Kind: domain.MCPRemote, URL: "https://x.example/mcp"})
+		_, err := m.Add(ctx, 0, Input{Name: name, Kind: domain.MCPRemote, URL: "https://x.example/mcp"})
 		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
 			t.Errorf("Add(%q) = %v, want ErrInvalid saying %q", name, err, want)
 		}
 	}
-	if _, err := m.Add(ctx, Input{Name: "docs", Kind: domain.MCPRemote, URL: "https://x.example/mcp"}); err != nil {
+	if _, err := m.Add(ctx, 0, Input{Name: "docs", Kind: domain.MCPRemote, URL: "https://x.example/mcp"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Add(ctx, Input{Name: "docs", Kind: domain.MCPRemote, URL: "https://x.example/mcp"}); !errors.Is(err, ErrInvalid) {
+	if _, err := m.Add(ctx, 0, Input{Name: "docs", Kind: domain.MCPRemote, URL: "https://x.example/mcp"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("duplicate name: %v", err)
 	}
-	if _, err := m.Add(ctx, Input{Name: "h", Kind: domain.MCPRemote, URL: "https://x.example/mcp",
+	if _, err := m.Add(ctx, 0, Input{Name: "h", Kind: domain.MCPRemote, URL: "https://x.example/mcp",
 		Headers: []Secret{{Name: "Host", Value: str("evil")}}}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("reserved header: %v", err)
 	}
-	if _, err := m.Add(ctx, Input{Name: "c", Kind: domain.MCPCommand}); !errors.Is(err, ErrInvalid) {
+	if _, err := m.Add(ctx, 0, Input{Name: "c", Kind: domain.MCPCommand}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("no command: %v", err)
 	}
-	if _, err := m.Update(ctx, "docs", Input{Name: "other", Kind: domain.MCPRemote, URL: "https://x.example/mcp"}); !errors.Is(err, ErrInvalid) {
+	if _, err := m.Update(ctx, Ref{Name: "docs"}, Input{Name: "other", Kind: domain.MCPRemote, URL: "https://x.example/mcp"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("rename: %v", err)
 	}
 }
@@ -116,17 +117,17 @@ func TestNamesAreRefused(t *testing.T) {
 func TestSecretsNeverComeBack(t *testing.T) {
 	m := newManager(t)
 	ctx := context.Background()
-	_, err := m.Add(ctx, Input{Name: "cmd", Kind: domain.MCPCommand, Command: "npx", Args: []string{"-y", "pkg"},
+	_, err := m.Add(ctx, 0, Input{Name: "cmd", Kind: domain.MCPCommand, Command: "npx", Args: []string{"-y", "pkg"},
 		Env: []Secret{{Name: "API_KEY", Value: str("env-secret")}, {Name: "OTHER", Value: str("other-secret")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = m.Add(ctx, Input{Name: "remote", Kind: domain.MCPRemote, URL: "https://r.example/mcp",
+	_, err = m.Add(ctx, 0, Input{Name: "remote", Kind: domain.MCPRemote, URL: "https://r.example/mcp",
 		Headers: []Secret{{Name: "authorization", Value: str("Bearer header-secret")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = m.Add(ctx, Input{Name: "oauth", Kind: domain.MCPSignIn, URL: "https://o.example/mcp", ClientID: "cid", ClientSecret: str("client-secret")})
+	_, err = m.Add(ctx, 0, Input{Name: "oauth", Kind: domain.MCPSignIn, URL: "https://o.example/mcp", ClientID: "cid", ClientSecret: str("client-secret")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,18 +155,18 @@ func TestSecretsNeverComeBack(t *testing.T) {
 	}
 
 	// Keep API_KEY, drop OTHER, add NEW.
-	if _, err := m.Update(ctx, "cmd", Input{Kind: domain.MCPCommand, Command: "npx",
+	if _, err := m.Update(ctx, Ref{Name: "cmd"}, Input{Kind: domain.MCPCommand, Command: "npx",
 		Env: []Secret{{Name: "API_KEY"}, {Name: "NEW", Value: str("new")}}}); err != nil {
 		t.Fatal(err)
 	}
-	a, err := m.St.AddedMCP(ctx, "cmd")
+	a, err := m.St.AddedMCP(ctx, domain.MCPKey{Name: "cmd"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := map[string]string{"API_KEY": "env-secret", "NEW": "new"}; fmt.Sprint(a.Secrets.Env) != fmt.Sprint(want) {
 		t.Fatalf("env = %v, want %v", a.Secrets.Env, want)
 	}
-	if _, err := m.Update(ctx, "cmd", Input{Kind: domain.MCPCommand, Command: "npx", Env: []Secret{{Name: "MISSING"}}}); !errors.Is(err, ErrInvalid) {
+	if _, err := m.Update(ctx, Ref{Name: "cmd"}, Input{Kind: domain.MCPCommand, Command: "npx", Env: []Secret{{Name: "MISSING"}}}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("keeping a value never set: %v", err)
 	}
 }
@@ -174,7 +175,7 @@ func TestSecretsNeverComeBack(t *testing.T) {
 func attach(t *testing.T, m *Manager, token string, browser bool) (*httptest.Server, []string, *logRec) {
 	t.Helper()
 	rec := &logRec{}
-	names, err := m.Attach(context.Background(), token, browser, rec.logf)
+	names, err := m.Attach(context.Background(), token, 0, browser, rec.logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +216,7 @@ func TestRemoteRelayAddsStoredHeaders(t *testing.T) {
 		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
 	}))
 	defer upstream.Close()
-	if _, err := m.Add(ctx, Input{Name: "docs", Kind: domain.MCPRemote, URL: upstream.URL + "/mcp?x=1",
+	if _, err := m.Add(ctx, 0, Input{Name: "docs", Kind: domain.MCPRemote, URL: upstream.URL + "/mcp?x=1",
 		Headers: []Secret{{Name: "Authorization", Value: str("Bearer stored-1")}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +238,7 @@ func TestRemoteRelayAddsStoredHeaders(t *testing.T) {
 	}
 
 	// Edited, then removed: the working run keeps the header it started with.
-	if _, err := m.Update(ctx, "docs", Input{Kind: domain.MCPRemote, URL: upstream.URL + "/mcp",
+	if _, err := m.Update(ctx, Ref{Name: "docs"}, Input{Kind: domain.MCPRemote, URL: upstream.URL + "/mcp",
 		Headers: []Secret{{Name: "Authorization", Value: str("Bearer stored-2")}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -250,13 +251,13 @@ func TestRemoteRelayAddsStoredHeaders(t *testing.T) {
 	if got := last().Get("Authorization"); got != "Bearer stored-2" || !slices.Equal(names2, []string{"docs"}) {
 		t.Fatalf("next run: upstream Authorization = %q, names %v", got, names2)
 	}
-	if err := m.Remove(ctx, "docs"); err != nil {
+	if err := m.Remove(ctx, Ref{Name: "docs"}); err != nil {
 		t.Fatal(err)
 	}
 	if resp, _ := post(t, relay.URL+PathPrefix+"docs", "run-1", `{"jsonrpc":"2.0","id":4,"method":"ping"}`); resp.StatusCode != 200 {
 		t.Fatalf("after removal the working run got %d", resp.StatusCode)
 	}
-	if names3, _ := m.Attach(ctx, "run-3", false, func(string) {}); len(names3) != 0 {
+	if names3, _ := m.Attach(ctx, "run-3", 0, false, func(string) {}); len(names3) != 0 {
 		t.Fatalf("a run after the removal got %v", names3)
 	}
 	m.Detach("run-3")
@@ -288,7 +289,7 @@ func TestRemoteFailureIsLogged(t *testing.T) {
 	deadURL := dead.URL
 	dead.Close()
 	for name, u := range map[string]string{"dead": deadURL + "/mcp", "refusing": refusing.URL + "/mcp"} {
-		if _, err := m.Add(ctx, Input{Name: name, Kind: domain.MCPRemote, URL: u}); err != nil {
+		if _, err := m.Add(ctx, 0, Input{Name: name, Kind: domain.MCPRemote, URL: u}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -333,7 +334,7 @@ func TestLocalServerRelay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Add(ctx, Input{Name: "local", Kind: domain.MCPCommand, Command: exe,
+	if _, err := m.Add(ctx, 0, Input{Name: "local", Kind: domain.MCPCommand, Command: exe,
 		Env: []Secret{{Name: "ADDEDMCP_TEST_SERVER", Value: str("1")}, {Name: "SECRET_VALUE", Value: str("env-secret-value")}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +369,7 @@ func TestLocalServerFailureIsLogged(t *testing.T) {
 	m := newManager(t)
 	ctx := context.Background()
 	for name, cmd := range map[string]string{"missing": "no-such-mcp-command", "exits": "false"} {
-		if _, err := m.Add(ctx, Input{Name: name, Kind: domain.MCPCommand, Command: cmd}); err != nil {
+		if _, err := m.Add(ctx, 0, Input{Name: name, Kind: domain.MCPCommand, Command: cmd}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -389,14 +390,14 @@ func TestLocalServerFailureIsLogged(t *testing.T) {
 func TestBrowserServersNeedTheSlot(t *testing.T) {
 	m := newManager(t)
 	ctx := context.Background()
-	if _, err := m.Add(ctx, Input{Name: "browser", Kind: domain.MCPCommand, Command: "x", Browser: true}); err != nil {
+	if _, err := m.Add(ctx, 0, Input{Name: "browser", Kind: domain.MCPCommand, Command: "x", Browser: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Add(ctx, Input{Name: "plain", Kind: domain.MCPCommand, Command: "x"}); err != nil {
+	if _, err := m.Add(ctx, 0, Input{Name: "plain", Kind: domain.MCPCommand, Command: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	without, _ := m.Attach(ctx, "a", false, func(string) {})
-	with, _ := m.Attach(ctx, "b", true, func(string) {})
+	without, _ := m.Attach(ctx, "a", 0, false, func(string) {})
+	with, _ := m.Attach(ctx, "b", 0, true, func(string) {})
 	m.Detach("a")
 	m.Detach("b")
 	if !slices.Equal(without, []string{"plain"}) || !slices.Equal(with, []string{"browser", "plain"}) {
@@ -482,15 +483,15 @@ func TestSignInAndRefresh(t *testing.T) {
 	m := newManager(t)
 	ctx := context.Background()
 	p := newFakeProvider(t)
-	if _, err := m.Add(ctx, Input{Name: "tracker", Kind: domain.MCPSignIn, URL: p.URL + "/mcp"}); err != nil {
+	if _, err := m.Add(ctx, 0, Input{Name: "tracker", Kind: domain.MCPSignIn, URL: p.URL + "/mcp"}); err != nil {
 		t.Fatal(err)
 	}
-	if names, _ := m.Attach(ctx, "before", false, (&logRec{}).logf); len(names) != 0 {
+	if names, _ := m.Attach(ctx, "before", 0, false, (&logRec{}).logf); len(names) != 0 {
 		t.Fatalf("a server not signed in was attached: %v", names)
 	}
 	m.Detach("before")
 
-	authURL, err := m.StartSignIn(ctx, "tracker", "https://app.example")
+	authURL, err := m.StartSignIn(ctx, Ref{Name: "tracker"}, "https://app.example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,8 +508,8 @@ func TestSignInAndRefresh(t *testing.T) {
 	p.expires = 1 // runs out at once: the next use refreshes
 	p.mu.Unlock()
 	name, err := m.Callback(ctx, url.Values{"state": {q.Get("state")}, "code": {"the-code"}})
-	if err != nil || name != "tracker" {
-		t.Fatalf("callback = %q, %v", name, err)
+	if err != nil || name != (Ref{Name: "tracker"}) {
+		t.Fatalf("callback = %+v, %v", name, err)
 	}
 	l, _ := m.List(ctx)
 	if l.Added[0].SignIn != domain.MCPSignedIn {
@@ -529,7 +530,7 @@ func TestSignInAndRefresh(t *testing.T) {
 	if resp.StatusCode != 200 || lastAuth != "Bearer access-secret-2" {
 		t.Fatalf("relay = %d %s; upstream Authorization %q (want the refreshed token)", resp.StatusCode, body, lastAuth)
 	}
-	a, _ := m.St.AddedMCP(ctx, "tracker")
+	a, _ := m.St.AddedMCP(ctx, domain.MCPKey{Name: "tracker"})
 	if a.OAuth.AccessToken != "access-secret-2" || a.OAuth.RefreshToken != "refresh-secret" {
 		t.Fatalf("stored sign-in = %+v", a.OAuth)
 	}
@@ -538,11 +539,11 @@ func TestSignInAndRefresh(t *testing.T) {
 	// leaves it out of new runs, saying why.
 	a.OAuth.Expiry = time.Now().Add(-time.Hour)
 	a.OAuth.RefreshToken = "revoked"
-	if _, err := m.St.SetMCPSignIn(ctx, "tracker", a.Server.Version, a.OAuth, ""); err != nil {
+	if _, err := m.St.SetMCPSignIn(ctx, a.Server.Key(), a.Server.Version, a.OAuth, ""); err != nil {
 		t.Fatal(err)
 	}
 	rec := &logRec{}
-	if names, _ := m.Attach(ctx, "later", false, rec.logf); len(names) != 0 || !strings.Contains(rec.text(), "MCP server tracker left out") {
+	if names, _ := m.Attach(ctx, "later", 0, false, rec.logf); len(names) != 0 || !strings.Contains(rec.text(), "MCP server tracker left out") {
 		t.Fatalf("names %v, log %q", names, rec.text())
 	}
 	m.Detach("later")
@@ -589,7 +590,7 @@ func TestLocalServerIsHiddenFromTheRunSandbox(t *testing.T) {
 			return append(append(args, "--chdir", home, "--"), argv...), []string{}
 		}
 	}
-	if _, err := m.Add(ctx, Input{Name: "local", Kind: domain.MCPCommand, Command: exe,
+	if _, err := m.Add(ctx, 0, Input{Name: "local", Kind: domain.MCPCommand, Command: exe,
 		Env: []Secret{{Name: "ADDEDMCP_TEST_SERVER", Value: str("1")}, {Name: "SECRET_VALUE", Value: str("sandboxed-secret-value")}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -619,7 +620,7 @@ func TestLocalServerIsHiddenFromTheRunSandbox(t *testing.T) {
 func TestFailureTextHidesSecrets(t *testing.T) {
 	m := newManager(t)
 	ctx := context.Background()
-	if _, err := m.Add(ctx, Input{Name: "leaky", Kind: domain.MCPCommand, Command: "sh",
+	if _, err := m.Add(ctx, 0, Input{Name: "leaky", Kind: domain.MCPCommand, Command: "sh",
 		Args: []string{"-c", `echo "bad key $API_KEY" >&2; exit 1`},
 		Env:  []Secret{{Name: "API_KEY", Value: str("leaky-secret-value")}}}); err != nil {
 		t.Fatal(err)
@@ -644,12 +645,12 @@ func TestFailureTextHidesSecrets(t *testing.T) {
 func TestConfiguredNamesWin(t *testing.T) {
 	m := newManager(t)
 	ctx := context.Background()
-	if _, err := m.Add(ctx, Input{Name: "docs", Kind: domain.MCPRemote, URL: "https://x.example/mcp"}); err != nil {
+	if _, err := m.Add(ctx, 0, Input{Name: "docs", Kind: domain.MCPRemote, URL: "https://x.example/mcp"}); err != nil {
 		t.Fatal(err)
 	}
 	m.Configured["docs"] = domain.ConfiguredMCPServer{Name: "docs", Kind: domain.MCPCommand}
 	rec := &logRec{}
-	names, err := m.Attach(ctx, "run", false, rec.logf)
+	names, err := m.Attach(ctx, "run", 0, false, rec.logf)
 	m.Detach("run")
 	if err != nil || len(names) != 0 || !strings.Contains(rec.text(), "MCP server docs left out") {
 		t.Fatalf("names %v, %v, log %q", names, err, rec.text())
