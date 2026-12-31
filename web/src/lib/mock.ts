@@ -74,13 +74,15 @@ const models: Partial<Record<AgentKind, string[]>> = {
     'chatgpt/gpt-6.2-sol',
     'chatgpt/gpt-6.2-astra',
     'chatgpt/gpt-5.5',
-    'cursor/auto-smart',
+    'cursor/auto-smart@balanced',
+    'cursor/auto-smart@intelligence',
+    'cursor/auto-smart@cost',
     'cursor/composer-2.5',
   ],
 };
 // google/gemini-3-pro is missing, as from pi's catalog: picking it warns.
 const imageModels: Partial<Record<AgentKind, string[]>> = {
-  pi: ['anthropic/claude-sonnet-latest', 'deepseek/deepseek-v4.1-flash', 'openai/gpt-5.5', 'chatgpt/gpt-6.2-sol', 'chatgpt/gpt-6.2-astra', 'chatgpt/gpt-5.5', 'cursor/auto-smart', 'cursor/composer-2.5'],
+  pi: ['anthropic/claude-sonnet-latest', 'deepseek/deepseek-v4.1-flash', 'openai/gpt-5.5', 'chatgpt/gpt-6.2-sol', 'chatgpt/gpt-6.2-astra', 'chatgpt/gpt-5.5', 'cursor/auto-smart', 'cursor/auto-smart@balanced', 'cursor/auto-smart@intelligence', 'cursor/auto-smart@cost', 'cursor/composer-2.5'],
 };
 const efforts: Partial<Record<AgentKind, string[]>> = {
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],

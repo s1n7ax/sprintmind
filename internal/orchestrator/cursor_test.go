@@ -237,3 +237,70 @@ func TestPlatformSwitchedOffAndOn(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A model the Cursor team blocks ends the run once, with one error in a
+// conversation; nothing starts by itself, the saved model stays, and the next
+// message runs on the mode the user picks.
+func TestCursorBlockedMode(t *testing.T) {
+	h, _ := newCursorHarness(t)
+	h.cursorAccount("a", 0)
+	const balanced, cost = "cursor/auto-smart@balanced", "cursor/auto-smart@cost"
+	const why = "Your Cursor team has disabled Auto Balance."
+	block := func(r *testRun) {
+		r.Sess.Emit(agent.Event{Log: &domain.RunEvent{Kind: domain.EventError, Text: why}})
+		r.Sess.Finish(agent.Event{Err: errors.New("pi: " + why)})
+	}
+	c, err := h.o.StartConversation(h.ctx, h.project.ID, NewConversation{ManagerMessage: ManagerMessage{Text: "hello"}, Agent: domain.AgentPi, Model: balanced})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failures := func() (out []string) {
+		evs, err := h.st.TicketEvents(h.ctx, c.ID, 0, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ev := range evs {
+			if ev.Kind == domain.EventError {
+				out = append(out, ev.Text)
+			}
+		}
+		return out
+	}
+	block(h.nextRun())
+	h.waitInactive(c.ID)
+	h.noRun(50 * time.Millisecond)
+	if got := failures(); len(got) != 1 || got[0] != why {
+		t.Fatalf("errors = %q", got)
+	}
+	if got := h.ticket(c.ID); got.Model != balanced || got.StatusNote != "the reply failed: pi: "+why {
+		t.Fatalf("conversation = %s %q", got.Model, got.StatusNote)
+	}
+
+	model := cost
+	if _, err := h.o.PatchTicket(h.ctx, c.ID, TicketPatch{Model: &model}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.o.Ask(h.ctx, c.ID, ManagerMessage{Text: "again"}); err != nil {
+		t.Fatal(err)
+	}
+	r := h.nextRun()
+	if r.Spec.Model != cost {
+		t.Fatalf("next reply on %s", r.Spec.Model)
+	}
+	// An error the agent did not log is still shown.
+	r.Sess.Finish(agent.Event{Err: errors.New("pi exited before the run settled")})
+	h.waitInactive(c.ID)
+	if got := failures(); len(got) != 2 || got[1] != "the reply failed: pi exited before the run settled" {
+		t.Fatalf("errors = %q", got)
+	}
+
+	for _, stage := range []domain.Stage{domain.StageExplore, domain.StageJob} {
+		tk := h.newTicket(domain.Ticket{Agent: domain.AgentPi, Model: balanced, Stage: stage})
+		block(h.nextRun())
+		got := h.waitTicket(tk.ID, "failed", func(t domain.Ticket) bool { return t.Status == domain.StatusFailed })
+		if got.StatusNote != "pi: "+why || got.Model != balanced {
+			t.Fatalf("%s = %s %q", stage, got.Model, got.StatusNote)
+		}
+		h.noRun(50 * time.Millisecond)
+	}
+}

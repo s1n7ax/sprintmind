@@ -77,8 +77,9 @@ var models = map[domain.AgentKind][]string{
 var chatgptModels = []string{"gpt-6.2-sol", "gpt-6.2-astra", "gpt-5.5"}
 
 // cursorModels are the default Cursor chips: model ids of pi-cursor-sdk's
-// catalog (0.5.72), whose "@" part is the context window.
-var cursorModels = []string{"auto-smart", "composer-2.5", "claude-opus-5-5@300k", "claude-sonnet-5-5@300k", "gpt-6.3-astra@272k"}
+// catalog (0.5.72), whose "@" part is the context window, or the mode of
+// Cursor's Auto. Plain "auto-smart" still runs, on Cursor's default mode.
+var cursorModels = []string{"auto-smart@balanced", "auto-smart@intelligence", "auto-smart@cost", "composer-2.5", "claude-opus-5-5@300k", "claude-sonnet-5-5@300k", "gpt-6.3-astra@272k"}
 
 var efforts = map[domain.AgentKind][]string{
 	domain.AgentClaude: {"low", "medium", "high", "xhigh", "max"},

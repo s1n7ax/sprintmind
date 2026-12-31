@@ -77,7 +77,7 @@ func (r Runner) Start(ctx context.Context, spec agent.Spec) (agent.Session, erro
 	if platform == domain.PlatformCursor && r.CursorExtension == "" {
 		return nil, errors.New("pi: this server has no Cursor extension (piCursorExtension)")
 	}
-	s := &session{em: proc.NewEmitter(), parser: parser{platform: platform}}
+	s := &session{em: proc.NewEmitter(), parser: parser{model: spec.Model, platform: platform}}
 	s.stderr = proc.NewStderr(s.em)
 	p, err := proc.Start(proc.Options{
 		Argv:           append([]string{bin}, r.Args(spec)...),

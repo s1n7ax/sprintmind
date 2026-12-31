@@ -92,6 +92,8 @@ Pi has no Cursor provider of its own. A run on Cursor loads the extension [pi-cu
 
 - **Keys.** `internal/cursor` checks a key with Cursor's `GET /v1/me` before it is saved, and counts the repositories it reaches through Cursor's cloud agents (`GET /v1/repositories`), for the warning in Settings.
 - **Runs.** The key is in the run's environment (`CURSOR_API_KEY`), because the extension needs the key itself: the agent can read it. `PI_CURSOR_RUNTIME=local` keeps the run on this computer whatever the repository's own Cursor settings say, and `PI_CURSOR_SETTING_SOURCES` leaves personal Cursor settings out. Cursor runs book no spend.
+- **Auto modes.** The model list offers Cursor's Auto by mode: `cursor/auto-smart@balanced`, `@intelligence` and `@cost`. Plain `cursor/auto-smart`, which older tickets may have, still runs on Cursor's default mode.
+- **Blocked models.** A Cursor team's admin can disable a model or an Auto mode, which the app learns only when a run fails (`MODEL_BLOCKED`). `internal/agent/pi/blocked.go` turns that error into one that names the other modes to try, and keeps Cursor's own words in the log line's data. The app never switches to another mode by itself.
 - **Limits.** Cursor's errors carry no reset time, so a key at its limit is tried again after an hour. Pi repeats some rate-limited calls by itself; only an error that ends the run counts. When a run fails because Cursor rejects its key, the app asks Cursor again, marks the account, and continues the stage on the next key.
 
 ## The Manager

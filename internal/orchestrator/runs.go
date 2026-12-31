@@ -46,6 +46,9 @@ type activeRun struct {
 	// lane is set when the run works in the question lane, on top of the
 	// parallel-run limit; it stays set until the run ends.
 	lane bool
+	// lastError is the last error the agent wrote to the run's log. Only
+	// watch's goroutine uses it.
+	lastError string
 	// startSHA is the PR head (as GitHub reported it) that a verify run's
 	// checkout was put at before the run started: the commit it tests, and
 	// the only one a PASS may mark verified.
@@ -873,6 +876,9 @@ func (o *Orchestrator) watch(ctx context.Context, ar *activeRun) {
 		switch {
 		case ev.Log != nil:
 			o.event(ctx, ar, ev.Log.Kind, ev.Log.Text, ev.Log.Data)
+			if ev.Log.Kind == domain.EventError {
+				ar.lastError = ev.Log.Text
+			}
 		case ev.SessionID != "":
 			ar.run.SessionID = ev.SessionID
 			_ = o.st.UpdateRun(ctx, ar.run)

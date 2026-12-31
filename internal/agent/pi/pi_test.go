@@ -135,10 +135,12 @@ func TestArgsPlatform(t *testing.T) {
 		}
 	}
 	// Only a run on Cursor loads the extension.
-	got := Runner{CursorExtension: "/ext"}.Args(agent.Spec{Model: "cursor/composer-2.5"})
-	want := []string{"--mode", "rpc", "--provider", "cursor", "--extension", "/ext", "--model", "composer-2.5"}
-	if !slices.Equal(got, want) {
-		t.Errorf("cursor: args = %q, want %q", got, want)
+	for _, id := range []string{"composer-2.5", "auto-smart", "auto-smart@balanced", "auto-smart@intelligence", "auto-smart@cost"} {
+		got := Runner{CursorExtension: "/ext"}.Args(agent.Spec{Model: "cursor/" + id})
+		want := []string{"--mode", "rpc", "--provider", "cursor", "--extension", "/ext", "--model", id}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: args = %q, want %q", id, got, want)
+		}
 	}
 	if _, err := (Runner{}).Start(t.Context(), agent.Spec{Model: "cursor/composer-2.5"}); err == nil || !strings.Contains(err.Error(), "no Cursor extension") {
 		t.Errorf("without the extension: %v", err)

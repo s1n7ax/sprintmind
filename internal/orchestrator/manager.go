@@ -1213,7 +1213,11 @@ func (o *Orchestrator) settleManager(ctx context.Context, ar *activeRun, final a
 	case final.Err != nil:
 		o.finishRunRecord(ctx, ar, domain.RunFailed, final.Err.Error())
 		note = "the reply failed: " + final.Err.Error()
-		o.event(ctx, ar, domain.EventError, note)
+		// The agent's error ends the run as "<agent>: <error>"; the
+		// conversation already shows it when the agent logged it last.
+		if ar.lastError == "" || !strings.HasSuffix(ar.lastError, strings.TrimPrefix(final.Err.Error(), string(ar.run.Agent)+": ")) {
+			o.event(ctx, ar, domain.EventError, note)
+		}
 	default:
 		o.finishRunRecord(ctx, ar, domain.RunSucceeded, "")
 		if ar.ticket.Stage == domain.StageCheck {

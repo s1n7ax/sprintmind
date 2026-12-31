@@ -16,6 +16,12 @@ describe('model chip labels', () => {
     expect(piPlatform('anthropic/claude-sonnet-latest')).toBe('openrouter');
     expect(piPlatform('chatgpt/gpt-6.2-sol')).toBe('chatgpt');
   });
+  it("names Cursor's Auto modes, and plain Auto from before them", () => {
+    expect(modelLabel('cursor/auto-smart@balanced')).toBe('Auto Balance');
+    expect(modelLabel('cursor/auto-smart@intelligence')).toBe('Auto Intelligence');
+    expect(agentModelLabel('pi', 'cursor/auto-smart@cost')).toBe('Auto Cost · Cursor');
+    expect(agentModelLabel('pi', 'cursor/auto-smart')).toBe('Auto · Cursor');
+  });
   it('leaves an empty model empty', () => {
     expect(agentModelLabel('pi', '')).toBe('');
   });

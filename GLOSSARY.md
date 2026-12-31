@@ -162,6 +162,10 @@ _Avoid_: provider (Pi's word), backend, route
 The AI coding service, renamed Grok Build in late 2026, that serves models from several makers on one API key. The app says Cursor, because the key and the user's company rules do.
 _Avoid_: Grok Build, Cursor CLI, Cursor editor
 
+**Auto mode**:
+One of the three ways Cursor's Auto picks a model for a run: Auto Balance, Auto Intelligence or Auto Cost. A Cursor team's admin can disable any of them. Plain Auto, without a mode, follows Cursor's default.
+_Avoid_: auto-smart (the id), Router mode, Cursor Router
+
 **Allowed platforms**:
 The AI services one server may send code to, switched on and off in its Settings, at least one always on; every other one is neither offered nor used there.
 _Avoid_: provider allowlist, enabled providers

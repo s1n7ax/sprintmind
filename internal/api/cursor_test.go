@@ -140,6 +140,18 @@ func TestPlatformsSwitchedOff(t *testing.T) {
 // can be replaced.
 func TestEveryPlatformByDefault(t *testing.T) {
 	f := newAPIFixture(t)
+	var def serverState
+	f.do("GET", "/api/state", "", &def)
+	var onCursor []string
+	for _, m := range def.Models[domain.AgentPi] {
+		if strings.HasPrefix(m, domain.CursorModelPrefix) {
+			onCursor = append(onCursor, m)
+		}
+	}
+	auto := []string{"cursor/auto-smart@balanced", "cursor/auto-smart@intelligence", "cursor/auto-smart@cost"}
+	if len(onCursor) <= len(auto) || !slices.Equal(onCursor[:len(auto)], auto) || slices.Contains(onCursor, "cursor/auto-smart") {
+		t.Fatalf("Cursor models = %q", onCursor)
+	}
 	if code, body := f.do("PUT", "/api/settings", `{"cursorModels":["cursor/auto-smart","composer-3"]}`, nil); code != http.StatusOK {
 		t.Fatalf("PUT = %d %s", code, body)
 	}
