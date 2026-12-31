@@ -32,7 +32,7 @@ Sprintmind is one Go binary (`sprintmind`) with an embedded Svelte SPA and a SQL
 | `internal/api`          | HTTP JSON API, SSE event stream, static SPA                                           |
 | `web/`                  | Svelte 5 SPA (mobile-first PWA, service worker for push)                              |
 | `skills/`, `agents/`    | built-in skills and subagents, used when no Agent config repo is set                  |
-| `nix/`                  | package, NixOS module, container of a local server, VM tests, DigitalOcean image, example host |
+| `nix/`                  | package, NixOS module, container of a local server, homelab host and its VM, VM tests, DigitalOcean image, example host |
 | `e2e/`                  | Playwright smoke test against the real binary with fake GitHub and fake agents        |
 
 ## Ticket lifecycle
@@ -225,6 +225,18 @@ The app runs as the same uid as the agents, outside their sandboxes, and holds t
 What agents get (Claude Code, Pi, the sandbox packages, Playwright) comes from `nix/runtime.nix`, which the NixOS module uses too. The app listens on all of the container's addresses, because Docker cannot forward to its loopback, and Compose publishes the ports on the computer's `127.0.0.1` only. Phone access is a second service, Caddy, which serves the app and the preview over HTTPS with its own certificate authority. The app then has two preview addresses, and the frontend links to the one on the host it was opened at (`web/src/lib/preview.ts`).
 
 `nix/tests/container.nix` runs the real `compose.yaml` in a VM. AppArmor profiles stand in for Ubuntu's limit on user namespaces, which NixOS' kernel does not have. It does not cover the first install from GitHub, ARM, Docker Desktop, or Ubuntu's own kernel.
+
+## Sprintmind VM
+
+`nixosModules.homelab` (`nix/homelab.nix`) runs Sprintmind in a virtual machine on a [homelab host](homelab.md). The VM is `nixosConfigurations.vm` (`nix/hosts/vm.nix`): the NixOS module with its own auto-deploy, so it owns its version and its data ([ADR 0025](adr/0025-the-sprintmind-vm-owns-its-disk-and-updates-itself.md)). The host has three units:
+
+- `sprintmind-vm-network`: the interface `tap-sprintmind` and the nftables table `sprintmind-vm`, which lets the VM open connections to public IPv4 addresses only, and lets nobody open one to the VM. Every rule names that interface. The VM cannot run without this unit.
+- `sprintmind-vm-disk`: runs before every start of the VM. It copies the image to `/var/lib/sprintmind-vm/disk.qcow2` when there is no disk yet, and makes the disk larger when `diskGiB` grew. It is the only unit that knows the image, so a new image never restarts the VM.
+- `sprintmind-vm`: QEMU, as the user `sprintmind-vm`. It hands the SSH keys and the secrets to the VM through `fw_cfg`.
+
+In the VM, `sprintmind-vm-values` writes those values to `/run/sprintmind-vm` at every start, and `sprintmind-vm-address` adds the VM's address on the tailnet to `config.json` as `publicURL` and `previewURL`.
+
+The names of the values and the addresses are in `nix/vm-interface.nix`. A VM and its host are updated apart, so that file may only grow. `nix/tests/homelab.nix` runs the real module with the real image, next to a neighbour and a stand-in for the internet. It does not cover the tailnet and the VM's updates from GitHub.
 
 ## Config
 

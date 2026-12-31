@@ -339,6 +339,14 @@ _Avoid_: Mac server, desktop app, local mode, work version, container (when mean
 The switch, off at first, that lets other devices on the local network open a local server over HTTPS.
 _Avoid_: LAN mode, remote access
 
+**Homelab host**:
+The user's NixOS machine at home that runs the Sprintmind VM next to other services, which the VM can never reach.
+_Avoid_: homelab server, hypervisor, server (alone)
+
+**Sprintmind VM**:
+Sprintmind running in a virtual machine of its own on the homelab host, with its own disk, kernel and Tailscale device, reached only over the tailnet.
+_Avoid_: homelab server, guest, microVM, sandbox (see Sandbox)
+
 **App version**:
 One build of the app and its server setup that a deploy installed on the server; the server can be rolled back only to an app version it still keeps.
 _Avoid_: generation (Nix's word for it), release, build, deployment

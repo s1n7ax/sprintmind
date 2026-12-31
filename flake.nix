@@ -77,22 +77,38 @@
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           # DigitalOcean custom image (qcow2.gz) of the example droplet host.
           do-image = self.nixosConfigurations.droplet.config.system.build.digitalOceanImage;
+          # What a homelab host makes the disk of its Sprintmind VM from.
+          vm-image = self.nixosConfigurations.vm.config.system.build.vmImage;
         }
       );
 
-      nixosModules.default = import ./nix/module.nix self;
-
-      nixosConfigurations.droplet = lib.nixosSystem {
-        modules = [
-          self.nixosModules.default
-          ./nix/hosts/droplet.nix
-          {
-            nixpkgs.hostPlatform = "x86_64-linux";
-            # Compared with the flake's latest revision by auto-deploy.
-            system.configurationRevision = self.rev or self.dirtyRev or null;
-          }
-        ];
+      nixosModules = {
+        default = import ./nix/module.nix self;
+        # For the host of a Sprintmind VM (docs/homelab.md).
+        homelab = import ./nix/homelab.nix self;
       };
+
+      nixosConfigurations =
+        lib.mapAttrs
+          (
+            _: host:
+            lib.nixosSystem {
+              modules = [
+                self.nixosModules.default
+                host
+                {
+                  nixpkgs.hostPlatform = "x86_64-linux";
+                  # Compared with the flake's latest revision by auto-deploy.
+                  system.configurationRevision = self.rev or self.dirtyRev or null;
+                }
+              ];
+            }
+          )
+          {
+            droplet = ./nix/hosts/droplet.nix;
+            # The Sprintmind VM on a homelab host.
+            vm = ./nix/hosts/vm.nix;
+          };
 
       checks = forAll (
         pkgs:
@@ -131,6 +147,9 @@
             find . -name '*.nix' -print0 | xargs -0 nixfmt --check
             touch $out
           '';
+        }
+        // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+          homelab-vm = import ./nix/tests/homelab.nix { inherit self pkgs; };
         }
       );
 
