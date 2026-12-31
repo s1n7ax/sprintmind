@@ -92,13 +92,20 @@ func scanAddedMCP(r scanner, more ...any) (AddedMCP, error) {
 	if s.Args == nil {
 		s.Args = []string{}
 	}
-	s.Env = slices.Sorted(maps.Keys(a.Secrets.Env))
-	s.Headers = slices.Sorted(maps.Keys(a.Secrets.Headers))
+	s.Env, s.Headers = secretNames(a.Secrets.Env), secretNames(a.Secrets.Headers)
 	s.ClientSecretSet = a.Secrets.ClientSecret != ""
 	if s.Kind == domain.MCPSignIn {
 		s.SignIn = signInStatus(a.OAuth, s.SignInError, now())
 	}
 	return a, nil
+}
+
+// secretNames lists the names in vals. It is never nil: the API promises a
+// list, and nil would be null there.
+func secretNames(vals map[string]string) []string {
+	names := slices.AppendSeq([]string{}, maps.Keys(vals))
+	slices.Sort(names)
+	return names
 }
 
 // signInStatus is where a sign-in server's login stands at t: expired

@@ -416,6 +416,10 @@ func TestFileCommandKeepsKeys(t *testing.T) {
 	if e.Status != FileChanged || !e.KeepsSecrets || e.Approved.Kind != domain.MCPCommand || e.Approved.Command != "npx" {
 		t.Fatalf("entry = %+v", e)
 	}
+	// Settings reads every list of names, so an empty one is [], not null.
+	if b, _ := json.Marshal(e); strings.Contains(string(b), "null") {
+		t.Fatalf("entry in the API = %s", b)
+	}
 	srv, err := m.Approve(ctx, a, "docs", e.File.Hash, Input{Env: []Secret{{Name: "DOCS_KEY"}}})
 	if err != nil || !slices.Equal(srv.Args, []string{"-y", "docs@2"}) {
 		t.Fatalf("approve = %+v, %v", srv, err)

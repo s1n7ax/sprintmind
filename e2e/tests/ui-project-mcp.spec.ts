@@ -107,10 +107,42 @@ test("a project's own MCP servers", async ({ page, request, context }) => {
     await sheet.getByRole('button', { name: 'Approve' }).click();
     await expect(row(page, 'docs')).toContainText('Approved');
 
-    pushFile(file({ type: 'http', url: 'https://docs.example/mcp', headers: { Authorization: 'x' } }));
+    // Only the arguments change: the saved value is kept, and the sheet says so.
+    pushFile(file({ ...v1, args: ['-y', 'docs@3'] }));
     await page.reload();
     await expect(row(page, 'docs')).toContainText('Changed in the file');
-    await expect(row(page, 'docs')).toContainText('npx -y docs@2');
+    await row(page, 'docs').getByRole('button', { name: 'Review the change' }).click();
+    await expect(sheet).toContainText('npx -y docs@2');
+    await expect(sheet).toContainText('npx -y docs@3');
+    await expect(sheet).toContainText('the new command gets them');
+    await page.screenshot({ path: test.info().outputPath('kept.png') });
+    await sheet.getByRole('button', { name: 'Approve' }).click();
+    await expect(row(page, 'docs')).toContainText('Approved');
+    await expect(row(page, 'docs')).not.toContainText('docs@2');
+
+    // Then only the header names, at the same URL.
+    const http = { type: 'http', url: 'https://docs.example/mcp', headers: { Authorization: 'x' } };
+    pushFile(JSON.stringify({ mcpServers: { api: http } }));
+    await page.reload();
+    await row(page, 'api').getByRole('button', { name: 'Review and approve' }).click();
+    const api = page.getByRole('dialog', { name: 'Approve api' });
+    await api.getByLabel('Authorization value').fill('k1');
+    await api.getByRole('button', { name: 'Approve' }).click();
+    await expect(row(page, 'api')).toContainText('Approved');
+    pushFile(JSON.stringify({ mcpServers: { api: { ...http, headers: { Authorization: 'x', 'X-Team': 'x' } } } }));
+    await page.reload();
+    await row(page, 'api').getByRole('button', { name: 'Review the change' }).click();
+    await api.getByLabel('X-Team value').fill('k1');
+    await api.getByRole('button', { name: 'Approve' }).click();
+    await expect(row(page, 'api')).not.toContainText('Changed in the file');
+    page.once('dialog', (d) => void d.accept());
+    await row(page, 'api').getByRole('button', { name: 'Remove api' }).click();
+    await expect(row(page, 'api')).toContainText('Waiting for approval');
+
+    pushFile(file(http));
+    await page.reload();
+    await expect(row(page, 'docs')).toContainText('Changed in the file');
+    await expect(row(page, 'docs')).toContainText('npx -y docs@3');
     await expect(row(page, 'docs')).toContainText('https://docs.example/mcp');
     await page.screenshot({ path: test.info().outputPath('list.png'), fullPage: true });
     await row(page, 'docs').getByRole('button', { name: 'Review the change' }).click();
