@@ -62,6 +62,8 @@ See [docs/self-host.md](docs/self-host.md).
 
 **On a server in the cloud:** NixOS on a 2 GB DigitalOcean droplet, from a prebuilt image, with idle-safe auto-deploy and rollback. See [docs/deploy.md](docs/deploy.md).
 
+**On a NixOS homelab:** in a virtual machine of its own, which reaches the internet and nothing in your home. See [docs/homelab.md](docs/homelab.md).
+
 ## Develop
 
 ```sh

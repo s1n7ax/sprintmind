@@ -6,7 +6,8 @@ The flake ships an example host, `nixosConfigurations.droplet`
 2 GB droplet never runs an installer (no nixos-anywhere).
 
 To run Sprintmind on your own computer with Docker, see
-[self-host.md](self-host.md) instead.
+[self-host.md](self-host.md) instead. To run it in a virtual machine on a NixOS
+homelab, see [homelab.md](homelab.md).
 
 The app binds `127.0.0.1` only. `tailscale serve` publishes it on the tailnet
 over HTTPS (port 443, previews on 8443). The firewall opens only Tailscale's
