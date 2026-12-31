@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -27,7 +26,6 @@ const signInTimeout = 15 * time.Minute
 
 // flow is a sign-in waiting for the provider's redirect.
 type flow struct {
-	ref    Ref
 	result chan flowResult
 	done   chan error
 }
@@ -75,7 +73,7 @@ func (m *Manager) StartSignIn(ctx context.Context, r Ref, origin string) (string
 		return "", invalid("cannot reach %s: %v", a.Server.URL, err)
 	}
 
-	f := &flow{ref: r, result: make(chan flowResult, 1), done: make(chan error, 1)}
+	f := &flow{result: make(chan flowResult, 1), done: make(chan error, 1)}
 	urls := make(chan string, 1)
 	var saved *domain.MCPOAuth
 	cfg := &auth.AuthorizationCodeHandlerConfig{
@@ -145,19 +143,15 @@ func (m *Manager) StartSignIn(ctx context.Context, r Ref, origin string) (string
 		}
 		m.mu.Lock()
 		if m.flows == nil {
-			m.flows = map[string]*flow{}
+			m.flows, m.signIns = map[string]*flow{}, map[string]Ref{}
 		}
 		state := pu.Query().Get("state")
-		m.flows[state] = f
+		m.flows[state], m.signIns[state] = f, r
 		m.mu.Unlock()
 		go func() {
 			<-flowCtx.Done()
 			m.mu.Lock()
 			delete(m.flows, state)
-			if m.ended == nil {
-				m.ended = map[string]Ref{}
-			}
-			m.ended[state] = r
 			m.mu.Unlock()
 		}()
 		return u, nil
@@ -178,11 +172,11 @@ func (m *Manager) StartSignIn(ctx context.Context, r Ref, origin string) (string
 func (m *Manager) Callback(ctx context.Context, q url.Values) (Ref, error) {
 	state := q.Get("state")
 	m.mu.Lock()
-	f, ended := m.flows[state], m.ended[state]
+	f, ref := m.flows[state], m.signIns[state]
 	delete(m.flows, state)
 	m.mu.Unlock()
 	if state == "" || f == nil {
-		return ended, invalid("this sign-in is no longer waiting; start it again from Settings")
+		return ref, invalid("this sign-in is no longer waiting; start it again from Settings")
 	}
 	r := flowResult{res: &auth.AuthorizationResult{Code: q.Get("code"), State: state, Iss: q.Get("iss")}}
 	if e := q.Get("error"); e != "" {
@@ -192,31 +186,17 @@ func (m *Manager) Callback(ctx context.Context, q url.Values) (Ref, error) {
 	select {
 	case err := <-f.done:
 		if err != nil {
-			return f.ref, invalid("sign-in to %s failed: %v", f.ref.Name, err)
+			return ref, invalid("sign-in to %s failed: %v", ref.Name, err)
 		}
-		return f.ref, nil
+		return ref, nil
 	case <-ctx.Done():
-		return f.ref, ctx.Err()
+		return ref, ctx.Err()
 	}
 }
 
 // errSignIn says a sign-in server's login cannot be used.
 func errSignIn(reason string) error {
 	return fmt.Errorf("%s; sign in again in Settings", reason)
-}
-
-func (m *Manager) tokenLock(k domain.MCPKey) *sync.Mutex {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.tokMu == nil {
-		m.tokMu = map[domain.MCPKey]*sync.Mutex{}
-	}
-	l := m.tokMu[k]
-	if l == nil {
-		l = &sync.Mutex{}
-		m.tokMu[k] = l
-	}
-	return l
 }
 
 // accessToken returns a usable access token for a sign-in server as the
@@ -226,9 +206,7 @@ func (m *Manager) tokenLock(k domain.MCPKey) *sync.Mutex {
 // removed, the run refreshes its own copy.
 func (m *Manager) accessToken(ctx context.Context, snap *snapshot) (string, error) {
 	k := snap.server.Key()
-	l := m.tokenLock(k)
-	l.Lock()
-	defer l.Unlock()
+	defer lockKey(m, &m.tokMu, k)()
 	o, shared := snap.oauth, false
 	if cur, err := m.St.AddedMCP(ctx, k); err == nil && cur.Server.Version == snap.server.Version {
 		if cur.Server.SignInError != "" {

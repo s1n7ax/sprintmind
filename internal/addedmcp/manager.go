@@ -67,12 +67,28 @@ type Manager struct {
 	// Now is the clock; tests replace it.
 	Now func() time.Time
 
-	mu     sync.Mutex
-	runs   map[string]*attachment        // by run token
-	flows  map[string]*flow              // pending sign-ins, by OAuth state
-	ended  map[string]Ref                // the servers of sign-ins no longer pending, by OAuth state
-	tokMu  map[domain.MCPKey]*sync.Mutex // serialises token refreshes, by server
-	fileMu map[int64]*sync.Mutex         // serialises reads of a project's MCP file
+	mu      sync.Mutex
+	runs    map[string]*attachment        // by run token
+	flows   map[string]*flow              // pending sign-ins, by OAuth state
+	signIns map[string]Ref                // the server of every sign-in started, by OAuth state
+	tokMu   map[domain.MCPKey]*sync.Mutex // serialises token refreshes, by server
+	fileMu  map[int64]*sync.Mutex         // serialises reads of a project's MCP file
+}
+
+// lockKey locks the mutex locks keeps for k and returns its unlock.
+func lockKey[K comparable](m *Manager, locks *map[K]*sync.Mutex, k K) (unlock func()) {
+	m.mu.Lock()
+	if *locks == nil {
+		*locks = map[K]*sync.Mutex{}
+	}
+	l := (*locks)[k]
+	if l == nil {
+		l = &sync.Mutex{}
+		(*locks)[k] = l
+	}
+	m.mu.Unlock()
+	l.Lock()
+	return l.Unlock
 }
 
 func (m *Manager) now() time.Time {

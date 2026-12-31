@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -11,15 +12,20 @@ import (
 	"github.com/s1n7ax/sprintmind/internal/domain"
 )
 
-// mcpFetchTimeout bounds the fetch Settings waits for when it shows a
-// project's MCP servers.
-const mcpFetchTimeout = time.Minute
+// Settings waits for the fetch when it shows a project's MCP servers. The
+// first one clones the repository, which can take long.
+const (
+	mcpFetchTimeout = time.Minute
+	mcpCloneTimeout = 15 * time.Minute
+)
 
 // maxMCPFile is the largest .mcp.json the app reads.
 const maxMCPFile = 256 << 10
 
 // FetchRepo brings the app's clone of p up to date with GitHub outside a run
-// start. A project delete waits for it, and refuses it once it began.
+// start. It goes on when the caller goes away, so leaving Settings does not
+// cut a clone in half. A project delete waits for it, and refuses it once it
+// began.
 func (o *Orchestrator) FetchRepo(ctx context.Context, p domain.Project) error {
 	o.mu.Lock()
 	if o.deleting[p.ID] {
@@ -35,7 +41,11 @@ func (o *Orchestrator) FetchRepo(ctx context.Context, p domain.Project) error {
 		}
 		o.mu.Unlock()
 	}()
-	ctx, cancel := context.WithTimeout(ctx, mcpFetchTimeout)
+	limit := mcpFetchTimeout
+	if _, err := os.Lstat(filepath.Join(o.repoDir(p.ID), ".git")); err != nil {
+		limit = mcpCloneTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
 	if err := os.MkdirAll(o.projectDir(p.ID), 0o750); err != nil {
 		return fmt.Errorf("create project dir: %w", err)

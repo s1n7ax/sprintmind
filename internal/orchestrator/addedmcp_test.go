@@ -370,3 +370,18 @@ func TestProjectServersInManagerAndDelete(t *testing.T) {
 	}
 	m.Detach("t")
 }
+
+// Leaving Settings while it waits for the first clone does not cut it in half.
+func TestFetchRepoOutlivesItsCaller(t *testing.T) {
+	h := newHarness(t)
+	h.pushMCPFile("main", mcpFileJSON)
+	ctx, cancel := context.WithCancel(h.ctx)
+	cancel()
+	if err := h.o.FetchRepo(ctx, h.project); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := h.o.MCPFile(h.ctx, h.project)
+	if err != nil || string(raw) != mcpFileJSON {
+		t.Fatalf("file = %q, %v", raw, err)
+	}
+}

@@ -100,7 +100,9 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	mcp := mcpserver.New(host)
 	added := newAddedMCP(cfg, st, log)
 	added.Notify = func(ctx context.Context, title, body, url string) {
-		notifier.Notify(ctx, domain.NotifyMCPApproval, title, body, url)
+		// The change is recorded as told by now, and a slow push service must
+		// not hold up the run or the Settings page that found it.
+		go notifier.Notify(context.WithoutCancel(ctx), domain.NotifyMCPApproval, title, body, url)
 	}
 	if err := added.SweepHomes(ctx); err != nil {
 		log.Warn("delete removed mcp servers' folders", "err", err)

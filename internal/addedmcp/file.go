@@ -14,7 +14,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/s1n7ax/sprintmind/internal/domain"
 	"github.com/s1n7ax/sprintmind/internal/store"
@@ -160,30 +159,13 @@ func inFile(f store.MCPFile, name string) *domain.MCPFileServer {
 	return &f.Servers[i]
 }
 
-// fileLock serialises reads of a project's MCP file, so each change is seen,
-// and told to the user, once.
-func (m *Manager) fileLock(project int64) *sync.Mutex {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.fileMu == nil {
-		m.fileMu = map[int64]*sync.Mutex{}
-	}
-	l := m.fileMu[project]
-	if l == nil {
-		l = &sync.Mutex{}
-		m.fileMu[project] = l
-	}
-	return l
-}
-
 // syncFile reads the project's MCP file as the app's clone has it, stores
 // what it says, tells the user about each server that is new or changed and
 // not approved, and returns it. A file that cannot be read keeps the servers
 // of the last good read, with the error.
 func (m *Manager) syncFile(ctx context.Context, p domain.Project) (store.MCPFile, error) {
-	l := m.fileLock(p.ID)
-	l.Lock()
-	defer l.Unlock()
+	// One read at a time, so each change is seen, and told to the user, once.
+	defer lockKey(m, &m.fileMu, p.ID)()
 	old, err := m.St.MCPFile(ctx, p.ID)
 	if err != nil || m.ReadFile == nil {
 		return old, err

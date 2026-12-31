@@ -102,7 +102,7 @@
 
   // New screen starts at the top; switching tabs inside a ticket or Settings keeps the scroll position. A skill or file opened in Settings is a new screen.
   const screenKey = $derived(
-    route.name === 'ticket' ? `ticket/${route.ticketId}` : route.name === 'settings' ? href({ ...route, tab: undefined }) : JSON.stringify(route),
+    route.name === 'ticket' ? `ticket/${route.ticketId}` : route.name === 'settings' ? href({ ...route, tab: undefined, projectId: undefined }) : JSON.stringify(route),
   );
   $effect(() => {
     void screenKey;
