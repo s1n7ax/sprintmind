@@ -31,13 +31,25 @@ def read_until(console, pattern, end):
     return None
 
 
+def connect(console, end):
+    """Connect to the VM, which has no console yet right after its service started."""
+    end = min(end, time.monotonic() + 120)
+    while True:
+        try:
+            return console.connect(SOCKET)
+        except (FileNotFoundError, ConnectionRefusedError):
+            if time.monotonic() > end:
+                sys.exit("the VM has no console")
+            time.sleep(1)
+
+
 def run(timeout, command):
     end = time.monotonic() + timeout
     # The console repeats what is typed. The quotes keep these marks, which
     # the shell joins, apart from their own echo.
     a, b = secrets.token_hex(4), secrets.token_hex(4)
     with socket.socket(socket.AF_UNIX) as console:
-        console.connect(SOCKET)
+        connect(console, end)
         console.settimeout(1)
         # Nobody reads the console while the VM is starting.
         while time.monotonic() < end:
