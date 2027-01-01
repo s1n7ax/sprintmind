@@ -69,7 +69,7 @@ The app starts again after a crash and whenever Docker starts. Two settings outs
 - **Start Docker when you sign in.** In Docker Desktop: Settings → General → **Start Docker Desktop when you sign in to your computer**.
 - **Keep the Mac awake.** On a laptop: System Settings → Battery → Options → **Prevent automatic sleeping on power adapter when the display is off**. On a desktop Mac: System Settings → Energy → **Prevent automatic sleeping when the display is off**. A closed laptop sleeps anyway, unless it is connected to a display.
 
-If runs fail because memory runs out, give Docker more of it (Docker Desktop: Settings → Resources), or lower **Parallel runs** in Settings → Runs. It is 3 by default here.
+If runs fail because memory runs out, give Docker more of it (Docker Desktop: Settings → Resources), or lower **Parallel runs** or **Parallel browsers** in Settings → Runs. Parallel runs is 3 by default here; parallel browsers follows the memory Docker has, one per 2 GB.
 
 ## Use it from your phone
 

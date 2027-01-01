@@ -35,7 +35,7 @@ These options are there too:
 | ------------------- | ------- | --------------------------------------------------------------------------------------------------- |
 | `openrouterKeyFile` | `null`  | File with an OpenRouter key, for Pi runs on OpenRouter.                                             |
 | `cpus`              | `2`     | CPU cores of the VM.                                                                                |
-| `memoryGiB`         | `4`     | Memory of the VM.                                                                                   |
+| `memoryGiB`         | `4`     | Memory of the VM. It sets how many browsers run at once by default: one per 2 GiB, up to 5.         |
 | `diskGiB`           | `60`    | Size of the VM's disk. It takes space only as it fills. You can make it larger later, not smaller. |
 
 The two keys are paths to files on the homelab, which only root needs to be able to read. They work with sops, agenix or a file you made by hand, and their content never gets into the Nix store.

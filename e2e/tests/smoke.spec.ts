@@ -1011,6 +1011,45 @@ test('AI services are switched off and on in Settings', async ({ page, request }
   }
 });
 
+// The parallel-browser limit has a default from the server's memory; a value
+// set in Settings replaces it, outlives a reload and can be cleared.
+test('the parallel-browser limit is set in Settings and goes back to the default', async ({ page, request }) => {
+  const limit = async () => (await (await request.get('/api/settings', { headers })).json()) as Record<string, unknown>;
+  const { maxParallelBrowsersDefault: def } = await limit();
+  try {
+    await page.goto(`/#/login?token=${token}`);
+    await page.goto('/#/settings/runs');
+    const field = page.getByLabel('Parallel browsers');
+    const save = page.getByRole('button', { name: 'Save limits' });
+    const useDefault = page.getByRole('button', { name: 'Use the server default' });
+    await expect(field).toHaveValue(String(def));
+    await expect(page.getByText(`Parallel browsers: ${def}, the server default`)).toBeVisible();
+    await expect(useDefault).toHaveCount(0);
+
+    await field.fill('7');
+    await save.click();
+    await expect(page.getByText(`Parallel browsers: 7, set here; the server default is ${def}.`)).toBeVisible();
+    await page.reload();
+    await expect(field).toHaveValue('7');
+
+    // Out of range: the form keeps it, and the API refuses it with the range.
+    await field.fill('21');
+    await save.click();
+    expect(await field.evaluate((e: HTMLInputElement) => e.validationMessage)).not.toBe('');
+    const refused = await request.put('/api/settings', { headers, data: { maxParallelBrowsers: 21 } });
+    expect(refused.status()).toBe(400);
+    expect(await refused.text()).toContain('maxParallelBrowsers must be 0 (the server default) to 20');
+    expect(await limit()).toMatchObject({ maxParallelBrowsers: 7, maxParallelBrowsersSet: true });
+
+    await useDefault.click();
+    await expect(field).toHaveValue(String(def));
+    await expect(useDefault).toHaveCount(0);
+    expect(await limit()).toMatchObject({ maxParallelBrowsers: def, maxParallelBrowsersSet: false });
+  } finally {
+    expect((await request.put('/api/settings', { headers, data: { maxParallelBrowsers: 0 } })).ok()).toBeTruthy();
+  }
+});
+
 test('on a phone, the live markdown editor keeps the typed text in order', async ({ page, request }) => {
   const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
   const project = projects.find((p) => p.repo === 'e2e/demo')!;

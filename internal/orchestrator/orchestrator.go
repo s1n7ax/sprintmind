@@ -83,7 +83,7 @@ type Options struct {
 type AddedMCP interface {
 	// Attach fixes the added servers the run of project with token gets, as
 	// they are now, and returns their names: the global ones and the
-	// project's own. browser says whether it holds the browser slot. logf
+	// project's own. browser says whether it has a browser. logf
 	// writes to the run's log why a server was left out or failed. The app's
 	// clone of the project has just been fetched.
 	Attach(ctx context.Context, token string, project int64, browser bool, logf func(string)) ([]string, error)
@@ -133,8 +133,7 @@ type Orchestrator struct {
 	// ciKick wakes the CI watch loop after a project's settings changed.
 	ciKick chan struct{}
 
-	kick    chan struct{}
-	browser chan struct{} // one slot: runs that drive a browser
+	kick chan struct{}
 
 	// tmu serialises mutate's read-modify-write of ticket rows, which
 	// the run watcher, MCP tool calls and the API make concurrently.
@@ -150,9 +149,12 @@ type Orchestrator struct {
 	// its GitHub issue in the order they were saved.
 	editMu sync.Mutex
 
-	mu     sync.Mutex
-	active map[int64]*activeRun // by ticket id
-	byRun  map[int64]*activeRun
+	mu sync.Mutex
+	// browsers counts the browsers runs have taken (takeBrowser), from before
+	// a run is active until after it ended.
+	browsers int
+	active   map[int64]*activeRun // by ticket id
+	byRun    map[int64]*activeRun
 	// taking holds the places a message is being taken for (see enter);
 	// the channel closes when the place is free again.
 	taking map[string]chan struct{}
@@ -225,7 +227,6 @@ func New(o Options) *Orchestrator {
 		ciKick:    make(chan struct{}, 1),
 		lastWatch: map[int64]time.Time{},
 		kick:      make(chan struct{}, 1),
-		browser:   make(chan struct{}, 1),
 		active:    map[int64]*activeRun{},
 		byRun:     map[int64]*activeRun{},
 		taking:    map[string]chan struct{}{},
@@ -430,10 +431,11 @@ func (o *Orchestrator) releaseTimers(ctx context.Context) error {
 // order it was queued; a question stage takes a regular slot when one is
 // free and the question lane only when every regular slot is busy. Every
 // ready ticket that does not start gets its wait reason, found in the same
-// order: the restart drain, a dependency, a free run slot, the browser.
+// order: the restart drain, a dependency, a free run slot, a browser.
 func (o *Orchestrator) startReady(ctx context.Context) error {
 	limit := o.parallelLimit(ctx)
 	laneSize := o.questionLane(ctx)
+	maxBrowsers := o.browserLimit(ctx)
 	o.mu.Lock()
 	draining := o.draining
 	regular, lane := o.slotsUsedLocked()
@@ -453,17 +455,18 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 	})
 	waits := map[int64]string{}
 	defer func() { o.setWaits(ctx, waits) }()
-	// waitBrowser gives t the browser reason when its stage needs the
-	// browser and another run holds it.
+	// waitBrowser gives t the browser reason when its stage needs a
+	// browser and other runs have them all.
 	waitBrowser := func(t domain.Ticket) bool {
 		if !usesBrowser(t) {
 			return false
 		}
-		held, h := o.browserHeld()
-		if held {
-			waits[t.ID] = browserNote(t, h)
+		busy, holders := o.browserHolders()
+		if busy < maxBrowsers {
+			return false
 		}
-		return held
+		waits[t.ID] = browserNote(t, busy, maxBrowsers, holders)
+		return true
 	}
 	inLine := 0
 	for _, t := range ready {
@@ -517,7 +520,7 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 		}
 		switch {
 		case !started:
-			waitBrowser(t) // another run may have taken it since the check above
+			waitBrowser(t) // another run may have taken the last one since the check above
 		case inLane:
 			lane++
 		default:

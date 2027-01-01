@@ -227,10 +227,30 @@ func readRAM(path string) (int, error) {
 	return parseRAM(f)
 }
 
+// TotalRAM returns the machine's memory in bytes: MemTotal, which is a little
+// under what the machine was given, as the kernel keeps some for itself.
+func TotalRAM() (uint64, error) {
+	f, err := os.Open("/proc/meminfo")
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	total, _, err := parseMeminfo(f)
+	return total * 1024, err
+}
+
 // parseRAM returns (MemTotal − MemAvailable) / MemTotal as a percentage, the
 // way free counts used memory (reclaimable cache counts as free, swap is out).
 func parseRAM(r io.Reader) (int, error) {
-	var total, avail uint64
+	total, avail, err := parseMeminfo(r)
+	if err != nil {
+		return 0, err
+	}
+	return percent(total-avail, total), nil
+}
+
+// parseMeminfo returns MemTotal and MemAvailable, in kB.
+func parseMeminfo(r io.Reader) (total, avail uint64, err error) {
 	var haveTotal, haveAvail bool
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
@@ -246,12 +266,12 @@ func parseRAM(r io.Reader) (int, error) {
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if !haveTotal || !haveAvail || total == 0 || avail > total {
-		return 0, errors.New("no MemTotal or MemAvailable in /proc/meminfo")
+		return 0, 0, errors.New("no MemTotal or MemAvailable in /proc/meminfo")
 	}
-	return percent(total-avail, total), nil
+	return total, avail, nil
 }
 
 func parseKB(v string) (uint64, bool) {

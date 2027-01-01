@@ -45,14 +45,14 @@ func TestWaitReasonFreeSlot(t *testing.T) {
 	}
 }
 
-// A ticket waiting for the browser names the run that holds it; its note
+// A ticket waiting for a browser names the run that holds it; its note
 // goes once its own run starts.
 func TestWaitReasonBrowser(t *testing.T) {
 	h := newHarness(t)
 	a := h.newTicket(domain.Ticket{Title: "A", Stage: domain.StageVerify, Issue: 108})
 	h.nextRun()
 	b := h.newTicket(domain.Ticket{Title: "B", Stage: domain.StageVerify, Issue: 109})
-	h.waitReason(b.ID, "waiting for the browser (#108 is verifying)")
+	h.waitReason(b.ID, "waiting for a browser (#108 is verifying)")
 
 	if err := h.o.Stop(h.ctx, a.ID); err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func TestWaitReasonBrowserHolder(t *testing.T) {
 	h.o.Kick()
 	held := h.nextRun()
 	b := h.newTicket(domain.Ticket{Title: "B", Stage: domain.StageVerify, Issue: 9})
-	h.waitReason(b.ID, "waiting for the browser (#5 in other is verifying)")
+	h.waitReason(b.ID, "waiting for a browser (#5 in other is verifying)")
 
 	if err := h.o.Stop(h.ctx, held.Info.TicketID); err != nil {
 		t.Fatal(err)
@@ -104,14 +104,14 @@ func TestWaitReasonBrowserHolder(t *testing.T) {
 	job := h.newTicket(domain.Ticket{Kind: domain.KindJob, Title: "Nightly", Stage: domain.StageJob})
 	h.nextRun()
 	c := h.newTicket(domain.Ticket{Title: "C", Stage: domain.StageVerify, Issue: 10})
-	h.waitReason(c.ID, `waiting for the browser (the job "Nightly" is running)`)
+	h.waitReason(c.ID, `waiting for a browser (the job "Nightly" is running)`)
 
 	ar := h.o.activeFor(job.ID)
 	ar.mu.Lock()
 	ar.paused = true
 	ar.mu.Unlock()
 	h.o.Kick()
-	h.waitReason(c.ID, `waiting for the browser (the job "Nightly" is running, paused)`)
+	h.waitReason(c.ID, `waiting for a browser (the job "Nightly" is running, paused)`)
 }
 
 // While the server drains, every queued ticket, held or not, will start

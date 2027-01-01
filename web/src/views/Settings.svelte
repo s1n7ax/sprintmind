@@ -65,6 +65,7 @@
   let dailyCap = $derived(s.settings.dailyCapUsd);
   let ticketCap = $derived(s.settings.ticketCapUsd);
   let parallel = $derived(s.settings.maxParallelRuns);
+  let browsers = $derived(s.settings.maxParallelBrowsers);
   let lane = $derived(s.settings.questionLaneRuns);
   let skillsRepo = $derived(s.settings.skillsRepo ?? '');
   let skillsBusy = $state(false);
@@ -255,19 +256,20 @@
 
   async function saveLimits(e: SubmitEvent) {
     e.preventDefault();
-    // The parallel-run limit is sent only when edited, so saving the caps
-    // never pins the server default as a Settings value.
+    // The parallel-run and parallel-browser limits are sent only when edited,
+    // so saving the caps never pins a server default as a Settings value.
     const patch: SettingsPatch = { dailyCapUsd: dailyCap, ticketCapUsd: ticketCap };
     if (parallel !== s.settings.maxParallelRuns) patch.maxParallelRuns = parallel;
+    if (browsers !== s.settings.maxParallelBrowsers) patch.maxParallelBrowsers = browsers;
     if (lane !== s.settings.questionLaneRuns) patch.questionLaneRuns = lane;
     const res = await app.attempt(() => api.updateSettings(patch), 'Limits saved');
     if (res && app.state) app.state.settings = res;
   }
 
-  async function useDefaultParallel() {
+  async function useDefaultLimit(key: 'maxParallelRuns' | 'maxParallelBrowsers', label: string) {
     const res = await app.attempt(
-      () => api.updateSettings({ maxParallelRuns: 0 }),
-      `Parallel runs back to the server default of ${s.settings.maxParallelRunsDefault}`,
+      () => api.updateSettings({ [key]: 0 }),
+      `${label} back to the server default of ${s.settings[`${key}Default`]}`,
     );
     if (res && app.state) app.state.settings = res;
   }
@@ -631,6 +633,7 @@
           <h2>Limits</h2>
           <div class="grid3">
             <label class="field">Parallel runs <input type="number" min="1" max="20" step="1" required bind:value={parallel} /></label>
+            <label class="field">Parallel browsers <input type="number" min="1" max="20" step="1" required bind:value={browsers} /></label>
             <label class="field">Question lane <input type="number" min="0" max="5" step="1" required bind:value={lane} /></label>
             {#if allows('openrouter')}
               <label class="field">Daily spend cap ($) <input type="number" min="0" step="0.5" bind:value={dailyCap} /></label>
@@ -644,6 +647,20 @@
               Parallel runs: {s.settings.maxParallelRuns}, from the server configuration.
             {/if}
             Lowering it stops no working run; new runs wait for a free slot. Manager replies do not count.
+            {#if s.settings.maxParallelRunsSet}
+              <button class="link" type="button" onclick={() => useDefaultLimit('maxParallelRuns', 'Parallel runs')}>Use the server default</button>
+            {/if}
+          </p>
+          <p class="muted small">
+            {#if s.settings.maxParallelBrowsersSet}
+              Parallel browsers: {s.settings.maxParallelBrowsers}, set here; the server default is {s.settings.maxParallelBrowsersDefault}.
+            {:else}
+              Parallel browsers: {s.settings.maxParallelBrowsers}, the server default, which fits its memory unless the server configuration sets one.
+            {/if}
+            Verify runs, jobs and design runs with prototypes each use a browser of their own, and count as parallel runs too. Allow about 2 GB of the server's memory for each. Lowering it stops no working run.
+            {#if s.settings.maxParallelBrowsersSet}
+              <button class="link" type="button" onclick={() => useDefaultLimit('maxParallelBrowsers', 'Parallel browsers')}>Use the server default</button>
+            {/if}
           </p>
           <p class="muted small">
             Question lane: {s.settings.questionLaneRuns === 0 ? 'off' : s.settings.questionLaneRuns}. Explore and design runs may work this many on top of the parallel runs when
@@ -654,9 +671,6 @@
           {/if}
           <div class="row wrap">
             <button class="btn" type="submit">Save limits</button>
-            {#if s.settings.maxParallelRunsSet}
-              <button class="btn" type="button" onclick={useDefaultParallel}>Use the server default</button>
-            {/if}
           </div>
         </form>
       {:else if current === 'skills'}
