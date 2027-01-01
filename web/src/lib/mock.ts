@@ -229,7 +229,7 @@ const tickets: Ticket[] = [
     stage: 'design',
     prototypes: true,
     issue: 41,
-    branch: 'ra/101-swipe-board',
+    branch: 'sm/101-swipe-board',
     requirement:
       '# Swipeable board columns\n\nOn phones (≤ 480px) the board shows **one column at a time**; the user swipes between columns or taps a tab.\n\n## Acceptance criteria\n\n- Tabs show each column’s ticket count.\n- The column with open questions is marked.\n- Desktop keeps side-by-side columns.',
     decisions:
@@ -241,7 +241,7 @@ const tickets: Ticket[] = [
     status: 'working',
     stage: 'build',
     issue: 44,
-    branch: 'ra/102-push-retry',
+    branch: 'sm/102-push-retry',
     effort: 'medium',
     model: 'sonnet',
     spendUsd: 0,
@@ -293,7 +293,7 @@ const tickets: Ticket[] = [
     stage: 'verify',
     issue: 36,
     pr: 52,
-    branch: 'ra/107-ci-names',
+    branch: 'sm/107-ci-names',
     verifiedSha: 'a1b2c3d',
   }),
   ticket({
@@ -621,7 +621,7 @@ runEvents.get(910)!.push(
 );
 runEvents.set(901, [
   ev(901, 'system', 'Run started (opus, high).', 170),
-  ev(901, 'text', 'Building prototype A on ra/101-proto-a and B on ra/101-proto-b.', 160),
+  ev(901, 'text', 'Building prototype A on sm/101-proto-a and B on sm/101-proto-b.', 160),
   ev(901, 'tool_call', 'start_preview pnpm dev --port 5173', 60, { name: 'mcp__app__start_preview' }),
   ev(901, 'system', 'Round 2 posted. Run finished.', 25),
 ]);
@@ -634,7 +634,7 @@ const proofs: Record<number, Proof> = {
     verdict: 'PASS',
     createdAt: ago(40),
     files: ['report-html', 'shot-desk-before', 'shot-desk-after', 'shot-board', 'shot-phone-after', 'shot-card'],
-    report: "# Verification 3 \u2014 manager-drafts\n\n- **Before:** `main` (6dc91f0) at http://localhost:3001\n- **After:** `ra/107-manager-drafts` (9be21aa) at http://localhost:3002\n- **Date:** 2026-12-18\n\n**Result:** 1 PASS \u00b7 1 FAIL \u00b7 1 NOT RUN\n\n| # | Test | Verdict |\n| - | ---- | ------- |\n| 1 | Asking the Manager for a ticket shows a draft and creates nothing yet | \u2705 PASS |\n| 2 | The draft card reads well on a phone | \u274c FAIL |\n| 3 | A real model drafts only when asked | \u23f8\ufe0f NOT RUN |\n\n## 1. Asking the Manager for a ticket shows a draft and creates nothing yet \u2014 \u2705 PASS\n\n1. Open Manager\n2. Ask `Make a ticket to fix the flaky e2e test`\n3. Check the reply shows a draft with a title, the idea, 'Goes to Backlog' and Create\n4. Check the board has no new ticket\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](/api/artifacts/shot-desk-before)<br>Reply failed: unknown tool propose_ticket. | ![screenshot](/api/artifacts/shot-desk-after)<br>Draft card with Create. |\n\n**After (text):**\n\n~~~~\nManager\nDraft: Fix the flaky e2e test\nGoes to Backlog\n[Create]\n~~~~\n\n## 2. The draft card reads well on a phone \u2014 \u274c FAIL\n\n**What happened:** The Create button is cut off at 390 px wide.\n\n1. Resize to 390 x 844\n2. Open Manager and ask for a ticket\n3. Check the whole draft card is visible\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](/api/artifacts/shot-board) | ![screenshot](/api/artifacts/shot-phone-after)<br>![screenshot](/api/artifacts/shot-card)<br>Upright and sideways. |\n\n## 3. A real model drafts only when asked \u2014 \u23f8\ufe0f NOT RUN\n\n**Why:** Needs a live model account.\n\n1. Sign in with a model account\n2. Chat without asking for a ticket\n3. Check no draft appears\n\n| Before | After |\n| ------ | ----- |\n| _n/a: did not exist before the change._ | _No screenshot._ |\n",
+    report: "# Verification 3 \u2014 manager-drafts\n\n- **Before:** `main` (6dc91f0) at http://localhost:3001\n- **After:** `sm/107-manager-drafts` (9be21aa) at http://localhost:3002\n- **Date:** 2026-12-18\n\n**Result:** 1 PASS \u00b7 1 FAIL \u00b7 1 NOT RUN\n\n| # | Test | Verdict |\n| - | ---- | ------- |\n| 1 | Asking the Manager for a ticket shows a draft and creates nothing yet | \u2705 PASS |\n| 2 | The draft card reads well on a phone | \u274c FAIL |\n| 3 | A real model drafts only when asked | \u23f8\ufe0f NOT RUN |\n\n## 1. Asking the Manager for a ticket shows a draft and creates nothing yet \u2014 \u2705 PASS\n\n1. Open Manager\n2. Ask `Make a ticket to fix the flaky e2e test`\n3. Check the reply shows a draft with a title, the idea, 'Goes to Backlog' and Create\n4. Check the board has no new ticket\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](/api/artifacts/shot-desk-before)<br>Reply failed: unknown tool propose_ticket. | ![screenshot](/api/artifacts/shot-desk-after)<br>Draft card with Create. |\n\n**After (text):**\n\n~~~~\nManager\nDraft: Fix the flaky e2e test\nGoes to Backlog\n[Create]\n~~~~\n\n## 2. The draft card reads well on a phone \u2014 \u274c FAIL\n\n**What happened:** The Create button is cut off at 390 px wide.\n\n1. Resize to 390 x 844\n2. Open Manager and ask for a ticket\n3. Check the whole draft card is visible\n\n| Before | After |\n| ------ | ----- |\n| ![screenshot](/api/artifacts/shot-board) | ![screenshot](/api/artifacts/shot-phone-after)<br>![screenshot](/api/artifacts/shot-card)<br>Upright and sideways. |\n\n## 3. A real model drafts only when asked \u2014 \u23f8\ufe0f NOT RUN\n\n**Why:** Needs a live model account.\n\n1. Sign in with a model account\n2. Chat without asking for a ticket\n3. Check no draft appears\n\n| Before | After |\n| ------ | ----- |\n| _n/a: did not exist before the change._ | _No screenshot._ |\n",
   },
 };
 
@@ -655,8 +655,8 @@ const proofFilesOf = (p: Proof): Artifact[] =>
 
 const prototypes: Record<number, Prototype[]> = {
   101: [
-    { name: 'A — Tabs on top', branch: 'ra/101-proto-a', description: 'Tab strip under the top bar.', artifacts: ['proto-a'], preview: { command: 'npm run dev -- --port 5173', port: 5173 } },
-    { name: 'B — Bottom dock', branch: 'ra/101-proto-b', description: 'Switcher docked above the nav.', artifacts: ['proto-b'], preview: { command: 'npm run dev -- --port 5174', port: 5174 } },
+    { name: 'A — Tabs on top', branch: 'sm/101-proto-a', description: 'Tab strip under the top bar.', artifacts: ['proto-a'], preview: { command: 'npm run dev -- --port 5173', port: 5173 } },
+    { name: 'B — Bottom dock', branch: 'sm/101-proto-b', description: 'Switcher docked above the nav.', artifacts: ['proto-b'], preview: { command: 'npm run dev -- --port 5174', port: 5174 } },
   ],
 };
 
@@ -682,7 +682,7 @@ const pulls: PullRequest[] = [
     state: 'open',
     merged: false,
     draft: false,
-    branch: 'ra/107-ci-names',
+    branch: 'sm/107-ci-names',
     mergeableState: 'clean',
     headSha: 'a1b2c3d',
     ci: 'success',
@@ -700,7 +700,7 @@ const pulls: PullRequest[] = [
     state: 'open',
     merged: false,
     draft: true,
-    branch: 'ra/108-sse-flake',
+    branch: 'sm/108-sse-flake',
     mergeableState: 'dirty',
     headSha: 'deadbee',
     ci: 'failure',
@@ -776,7 +776,7 @@ const liveLines: [EventKind, string][] = [
   ['tool_result', 'ok  (14 packages)'],
   ['text', 'All green. Pushing the branch and opening a draft PR.'],
   ['tool_call', 'mcp__app__push_branch'],
-  ['system', 'Pushed ra/102-push-retry.'],
+  ['system', 'Pushed sm/102-push-retry.'],
 ];
 
 // ---------- routing ----------

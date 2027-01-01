@@ -589,7 +589,7 @@
             <label class="field">
               GitHub token
               <input type="password" bind:value={ghToken} autocomplete="off" placeholder="github_pat_…" />
-              <span class="muted small">On GitHub: Settings → Developer settings → Fine-grained tokens. Pick the owner and its repositories; the permissions are in docs/deploy.md.</span>
+              <span class="muted small">On GitHub: Settings → Developer settings → Fine-grained tokens. Pick the owner and its repositories; the permissions are in <a href="https://github.com/s1n7ax/sprintmind/blob/main/docs/github-tokens.md#token-permissions-and-repository-settings" target="_blank" rel="noopener noreferrer">docs/github-tokens.md</a>.</span>
             </label>
             <label class="field">Label (optional) <input type="text" bind:value={ghLabel} placeholder="The owner's name" /></label>
             <button class="btn" type="submit" disabled={ghBusy || !ghToken.trim()}>Add GitHub token</button>

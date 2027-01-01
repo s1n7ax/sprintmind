@@ -151,13 +151,13 @@ func TestWontDoDuringRunDeletesAfterRunEnds(t *testing.T) {
 func TestReopenAfterWontDoClonesPushedBranch(t *testing.T) {
 	h := newHarness(t)
 	h.o.Drain(true)
-	tk := h.newTicket(domain.Ticket{Status: domain.StatusBacklog, Branch: "ra/1-x"})
+	tk := h.newTicket(domain.Ticket{Status: domain.StatusBacklog, Branch: "sm/1-x"})
 	// The branch as pushed to GitHub.
 	push := filepath.Join(t.TempDir(), "push")
 	mustGit(t, "", "clone", "-q", h.gh.origin, push)
-	mustGit(t, push, "checkout", "-q", "-b", "ra/1-x")
+	mustGit(t, push, "checkout", "-q", "-b", "sm/1-x")
 	commit(t, push, "pushed.txt", "pushed\n")
-	mustGit(t, push, "push", "-q", "origin", "ra/1-x")
+	mustGit(t, push, "push", "-q", "origin", "sm/1-x")
 	h.plant(tk.ID)
 	if _, err := h.o.WontDo(h.ctx, tk.ID, ""); err != nil {
 		t.Fatal(err)
@@ -174,7 +174,7 @@ func TestReopenAfterWontDoClonesPushedBranch(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(r.Info.Workdir, "pushed.txt")); err != nil || string(b) != "pushed\n" {
 		t.Fatalf("fresh clone lacks the pushed commit: %q %v", b, err)
 	}
-	if out := mustGit(t, r.Info.Workdir, "rev-parse", "--abbrev-ref", "HEAD"); strings.TrimSpace(out) != "ra/1-x" {
+	if out := mustGit(t, r.Info.Workdir, "rev-parse", "--abbrev-ref", "HEAD"); strings.TrimSpace(out) != "sm/1-x" {
 		t.Fatalf("clone on %q", out)
 	}
 	r.Sess.Finish(agent.Event{})
@@ -189,9 +189,9 @@ func TestCleanupDeletesFinishedTickets(t *testing.T) {
 	// Waiting for a usage limit to reset: it resumes its session.
 	waitingJob := h.newTicket(domain.Ticket{Kind: domain.KindJob, Stage: domain.StageJob, Status: domain.StatusWaiting})
 	failedNoPR := h.newTicket(domain.Ticket{Status: domain.StatusFailed, Stage: domain.StageBuild})
-	open := h.gh.addPull(PullState{Branch: "ra/a"})
+	open := h.gh.addPull(PullState{Branch: "sm/a"})
 	failedOpen := h.newTicket(domain.Ticket{Status: domain.StatusFailed, Stage: domain.StageFix, PR: open})
-	closed := h.gh.addPull(PullState{Branch: "ra/b", State: "closed"})
+	closed := h.gh.addPull(PullState{Branch: "sm/b", State: "closed"})
 	failedClosed := h.newTicket(domain.Ticket{Status: domain.StatusFailed, Stage: domain.StageFix, PR: closed})
 	backlogClosed := h.newTicket(domain.Ticket{Status: domain.StatusBacklog, Stage: domain.StageFix, PR: closed})
 	conv := h.newTicket(domain.Ticket{Kind: domain.KindManager, Stage: domain.StageManager, Status: domain.StatusDone})
@@ -243,7 +243,7 @@ func TestCleanupFindsMergedPR(t *testing.T) {
 	h := newHarness(t, withoutRun())
 	var ids []int64
 	for _, st := range []domain.Status{domain.StatusFailed, domain.StatusReady} {
-		n := h.gh.addPull(PullState{Branch: "ra/x", State: "closed", Merged: true})
+		n := h.gh.addPull(PullState{Branch: "sm/x", State: "closed", Merged: true})
 		tk := h.newTicket(domain.Ticket{Status: st, Stage: domain.StageFix, PR: n})
 		h.plant(tk.ID)
 		ids = append(ids, tk.ID)
@@ -265,8 +265,8 @@ func TestCleanupFindsMergedPR(t *testing.T) {
 func TestRunStartingOnMergedTicketStops(t *testing.T) {
 	h := newHarness(t)
 	h.o.Drain(true)
-	n := h.gh.addPull(PullState{Branch: "ra/x", State: "closed", Merged: true})
-	tk := h.newTicket(domain.Ticket{Status: domain.StatusReady, Stage: domain.StageFix, PR: n, Branch: "ra/x"})
+	n := h.gh.addPull(PullState{Branch: "sm/x", State: "closed", Merged: true})
+	tk := h.newTicket(domain.Ticket{Status: domain.StatusReady, Stage: domain.StageFix, PR: n, Branch: "sm/x"})
 	stale := h.ticket(tk.ID)
 	h.cleanDisk()
 	// stale is a fix run with a PR: point it at a stage that does not read
@@ -350,7 +350,7 @@ func TestCleanupDeletesReadOnlyFolders(t *testing.T) {
 	h := newHarness(t, withoutRun())
 	done := h.newTicket(domain.Ticket{Status: domain.StatusDone, Stage: domain.StageMerged})
 	failed := h.newTicket(domain.Ticket{Status: domain.StatusFailed, Stage: domain.StageBuild})
-	review := h.newTicket(domain.Ticket{Status: domain.StatusInReview, Stage: domain.StageCI, PR: h.gh.addPull(PullState{Branch: "ra/r"})})
+	review := h.newTicket(domain.Ticket{Status: domain.StatusInReview, Stage: domain.StageCI, PR: h.gh.addPull(PullState{Branch: "sm/r"})})
 	conv := h.newTicket(domain.Ticket{Kind: domain.KindManager, Stage: domain.StageManager, Status: domain.StatusDone})
 	for _, id := range []int64{done.ID, failed.ID, review.ID, conv.ID} {
 		h.plantReadOnly(id)

@@ -1,6 +1,6 @@
 export type Theme = 'system' | 'light' | 'dark';
 
-const KEY = 'ra-theme';
+const KEY = 'sprintmind-theme';
 
 export function getTheme(): Theme {
   try {

@@ -16,7 +16,7 @@ describe('boardPosition', () => {
     expect(boardPosition(3)).toBeUndefined();
   });
   it('has none when the storage is broken or unavailable', () => {
-    kept.set('ra-board/1', '{broken');
+    kept.set('sprintmind-board/1', '{broken');
     expect(boardPosition(1)).toBeUndefined();
     vi.stubGlobal('sessionStorage', undefined);
     rememberBoard(1, { x: 1, y: {} });

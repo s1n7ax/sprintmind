@@ -62,6 +62,10 @@ let
   // optionalAttrs (cfg.previewURL != null) { inherit (cfg) previewURL; }
   // cfg.extraSettings;
 
+  # Where the app keeps its login token: without it, no deploy could ask the
+  # app to pause.
+  loginTokenFile = appConfig.loginTokenFile or "${appConfig.dataDir}/login-token";
+
   configFile = pkgs.writeText "sprintmind-config.json" (builtins.toJSON appConfig);
 
   autoDeployScript = runtime.autoDeploy cfg.package;
@@ -114,16 +118,6 @@ let
     };
 in
 {
-  # No alias for the old options: with one, a server set up before the rename
-  # would start on a new, empty data folder without a word.
-  imports = [
-    (lib.mkRemovedOptionModule [ "services" "remote-agent" ] ''
-      The app is called Sprintmind now: rename services.remote-agent to
-      services.sprintmind, and add
-        services.sprintmind.dataDir = "/var/lib/remote-agent";
-      so that the app finds the data of this server.'')
-  ];
-
   options.services.sprintmind = {
     enable = mkEnableOption "Sprintmind, a self-hosted board where coding agents work tickets";
 
@@ -137,12 +131,10 @@ in
     dataDir = mkOption {
       type = types.strMatching "/var/lib/[[:alnum:]_][[:alnum:]_.-]*";
       default = "/var/lib/sprintmind";
-      example = "/var/lib/remote-agent";
+      example = "/var/lib/sprintmind-board";
       description = ''
         Folder that holds all of the app's data, directly under /var/lib.
-        systemd creates it. The app does not move data, so a server that was
-        set up when the app was still called remote-agent sets its old folder
-        here.
+        systemd creates it. The app does not move data when this changes.
       '';
     };
 
@@ -282,7 +274,7 @@ in
       enable = mkEnableOption "automatic deployment of new flake revisions between agent runs";
       flake = mkOption {
         type = types.str;
-        example = "github:s1n7ax/sprintmind#droplet";
+        example = "github:s1n7ax/sprintmind#vm";
         description = "Flake reference with the nixosConfigurations attribute to deploy.";
       };
       interval = mkOption {
@@ -454,17 +446,15 @@ in
           pkgs.coreutils
         ];
         environment = {
-          RA_FLAKE = cfg.autoDeploy.flake;
-          RA_URL = appURL;
-          RA_MAX_WAIT_SECS = toString (cfg.autoDeploy.maxWaitHours * 3600);
-          RA_HEALTH_RETRIES = toString cfg.autoDeploy.healthRetries;
-          RA_KEEP_VERSIONS = toString cfg.autoDeploy.keepVersions;
-          RA_STATE_DIR = "/var/lib/sprintmind-deploy";
-          # Where the app keeps its login token: without it, no deploy could
-          # ask the app to pause.
-          RA_TOKEN_FILE = appConfig.loginTokenFile or "${appConfig.dataDir}/login-token";
+          SPRINTMIND_DEPLOY_FLAKE = cfg.autoDeploy.flake;
+          SPRINTMIND_DEPLOY_URL = appURL;
+          SPRINTMIND_DEPLOY_MAX_WAIT_SECS = toString (cfg.autoDeploy.maxWaitHours * 3600);
+          SPRINTMIND_DEPLOY_HEALTH_RETRIES = toString cfg.autoDeploy.healthRetries;
+          SPRINTMIND_DEPLOY_KEEP_VERSIONS = toString cfg.autoDeploy.keepVersions;
+          SPRINTMIND_DEPLOY_STATE_DIR = "/var/lib/sprintmind-deploy";
+          SPRINTMIND_DEPLOY_TOKEN_FILE = loginTokenFile;
           # The running system's nixos-version knows its configurationRevision.
-          RA_NIXOS_VERSION = "/run/current-system/sw/bin/nixos-version";
+          SPRINTMIND_DEPLOY_NIXOS_VERSION = "/run/current-system/sw/bin/nixos-version";
           HOME = "/root";
         };
         serviceConfig = {

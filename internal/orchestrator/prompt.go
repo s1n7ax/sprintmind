@@ -33,9 +33,9 @@ You have no GitHub credentials and no gh CLI. Use the sprintmind MCP tools for e
 // (ADR 0013).
 const personalRules = `Your personal instructions (the user's AGENTS.md, loaded as your user instructions) apply to this run, except where they clash with the app's rules above: among them, you have no GitHub credential and reach GitHub only through the sprintmind MCP tools, and you never merge. When they clash, the app's rules win; for example, ignore "ask me before committing" or "open PRs with gh".`
 
-// goalName is the ticket's goal: its branch without the ra/<id>- prefix.
+// goalName is the ticket's goal: its branch without the sm/<id>- prefix.
 func goalName(t domain.Ticket) string {
-	b := strings.TrimPrefix(t.Branch, "ra/")
+	b := strings.TrimPrefix(t.Branch, "sm/")
 	if i := strings.Index(b, "-"); i >= 0 && strings.HasPrefix(b, fmt.Sprint(t.ID)+"-") {
 		b = b[i+1:]
 	}

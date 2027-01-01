@@ -325,7 +325,7 @@ func TestNewTicketBlocksLoopRefused(t *testing.T) {
 		t.Fatalf("a refused ticket was created: %d tickets", len(ts))
 	}
 	// Blocking a ticket whose branch is cut makes it catch up first.
-	y.Branch = "ra/y"
+	y.Branch = "sm/y"
 	if err := h.st.UpdateTicket(h.ctx, &y); err != nil {
 		t.Fatal(err)
 	}

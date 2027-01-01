@@ -4,7 +4,7 @@ Your homelab creates a virtual machine with a new, empty Sprintmind in it. The V
 
 You need a NixOS machine with an x86_64 processor, virtualization (Intel VT-x or AMD-V) switched on in its firmware, and a flake for its configuration. The host needs about 20 GB of free space for the first rebuild, and later as much as the VM's disk fills.
 
-For a server in the cloud, see [deploy.md](deploy.md). To run Sprintmind on your own computer with Docker, see [self-host.md](self-host.md).
+To run Sprintmind on your own computer with Docker, see [self-host.md](self-host.md).
 
 ## 1. Add it to your configuration
 
@@ -113,7 +113,7 @@ The link holds the app's login token, so do not share it.
 The app is empty. In **Settings**:
 
 1. Under **Accounts**, switch off the AI services you do not use, and add your Claude, ChatGPT or Cursor accounts ([how](self-host.md#set-it-up)).
-2. Under **GitHub tokens**, add a fine-grained token ([its permissions](deploy.md#token-permissions-and-repository-settings)).
+2. Under **GitHub tokens**, add a fine-grained token ([its permissions](github-tokens.md#token-permissions-and-repository-settings)).
 3. Optional: set your Agent config repo on the **Skills** tab.
 
 Then add your first project.
@@ -152,7 +152,7 @@ journalctl -u sprintmind-vm -u sprintmind-vm-disk -u sprintmind-vm-network
 sudo systemctl restart sprintmind-vm     # restart the VM
 ```
 
-**Updates.** The VM follows the `main` branch of this repository by itself: it waits for running agents, checks the new version and goes back when it does not work ([how](deploy.md#how-updates-flow)). An update does not restart the VM, so a new kernel is used from the next restart.
+**Updates.** The VM follows the `main` branch of this repository by itself: it waits for running agents, checks the new version and goes back when it does not work ([how](updates.md#how-updates-flow)). An update does not restart the VM, so a new kernel is used from the next restart.
 
 You do not need to update the `sprintmind` input of your flake for that. A newer input brings changes to the homelab's part. It also builds a new image, which takes some minutes and which a VM that has a disk never uses.
 

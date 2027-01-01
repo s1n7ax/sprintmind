@@ -18,7 +18,7 @@ import (
 // the login token, or that token as a bearer (host scripts). Agents never see
 // the token: it lives in the data dir, outside every sandbox.
 
-const sessionCookie = "ra_session"
+const sessionCookie = "sprintmind_session"
 
 // Auth checks API credentials.
 type Auth struct {

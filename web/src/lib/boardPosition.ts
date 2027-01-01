@@ -11,7 +11,7 @@ export interface BoardPosition {
   y: Partial<Record<Status, number>>;
 }
 
-const key = (projectId: number) => `ra-board/${projectId}`;
+const key = (projectId: number) => `sprintmind-board/${projectId}`;
 
 /** Where the project's board was left; undefined when it was not open in this session. */
 export function boardPosition(projectId: number): BoardPosition | undefined {

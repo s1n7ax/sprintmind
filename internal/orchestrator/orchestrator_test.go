@@ -443,7 +443,7 @@ func buildToPR(t *testing.T, h *harness, tk domain.Ticket) (int, *testRun) {
 		t.Fatalf("run stage = %s, want build", r.Info.Stage)
 	}
 	branch := mustGit(t, r.Info.Workdir, "symbolic-ref", "--short", "HEAD")
-	if !strings.HasPrefix(branch, "ra/") {
+	if !strings.HasPrefix(branch, fmt.Sprintf("sm/%d-", tk.ID)) {
 		t.Fatalf("workdir branch = %q", branch)
 	}
 	commit(t, r.Info.Workdir, "feature.txt", "v1\n")
@@ -974,7 +974,7 @@ func TestUploadArtifactRejectsEscapes(t *testing.T) {
 	if err := os.Symlink("../..", filepath.Join(wd, "up")); err != nil {
 		t.Fatal(err)
 	}
-	db := filepath.Join(h.cfg.DataDir, "remote-agent.db")
+	db := filepath.Join(h.cfg.DataDir, "sprintmind.db")
 	writeFile(t, db, "secret db")
 	if err := syscall.Mkfifo(filepath.Join(wd, "fifo"), 0o600); err != nil {
 		t.Fatal(err)
@@ -983,7 +983,7 @@ func TestUploadArtifactRejectsEscapes(t *testing.T) {
 
 	for _, p := range []string{
 		"leak", "sib", "dirleak/secret.txt", outside, "../../../../" + filepath.Base(h.cfg.DataDir), filepath.Join(h.cfg.DataDir, "..", "db.sqlite"),
-		"absinside", repoFile, "../../repo/README.md", "up/repo/README.md", "up/../../remote-agent.db", db, "fifo",
+		"absinside", repoFile, "../../repo/README.md", "up/repo/README.md", "up/../../sprintmind.db", db, "fifo",
 	} {
 		id, err := h.o.ToolUploadArtifact(h.ctx, r.ID(), p)
 		if !errors.Is(err, ErrInvalid) {

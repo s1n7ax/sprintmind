@@ -285,7 +285,7 @@ func TestRewindWhileRunStarts(t *testing.T) {
 // open again, leaves no file behind.
 func TestGoalDirDropsStaleRounds(t *testing.T) {
 	h := newHarness(t, withoutRun())
-	tk := h.newTicket(domain.Ticket{Branch: "ra/1-x"})
+	tk := h.newTicket(domain.Ticket{Branch: "sm/1-x"})
 	h.addRound(tk.ID, domain.PurposeRequirement, domain.StageDesign, map[string]domain.Answer{"pick": pickA})
 	work := t.TempDir()
 	stale := filepath.Join(work, ".ship", "x", "rounds", "2.json")

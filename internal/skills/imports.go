@@ -558,7 +558,7 @@ func (m *Manager) ensureCommit(ctx context.Context, imp Import) error {
 	if !m.hasCommit(ctx, dir, imp.Commit) {
 		return errors.New("the fetch did not bring the commit")
 	}
-	_, err := git(ctx, dir, nil, "update-ref", "refs/remote-agent/imports/"+imp.Commit, imp.Commit)
+	_, err := git(ctx, dir, nil, "update-ref", "refs/sprintmind/imports/"+imp.Commit, imp.Commit)
 	return err
 }
 

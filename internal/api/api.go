@@ -226,12 +226,9 @@ func securityHeaders(next http.Handler) http.Handler {
 }
 
 // fromApp reports whether r says that the app's own page or a host script sent
-// it. Both the app's name and its old one count: a page that was open while the
-// app was updated from the old name still sends that one, and so does the old
-// version's auto-deploy script when it lets runs start again after the update.
+// it.
 func fromApp(r *http.Request) bool {
-	from := r.Header.Get("X-Requested-With")
-	return from == "sprintmind" || from == "remote-agent"
+	return r.Header.Get("X-Requested-With") == "sprintmind"
 }
 
 // spa serves the frontend, falling back to index.html for client routes.

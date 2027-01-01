@@ -329,7 +329,7 @@ _Avoid_: org (when it may be the user), account (see Account)
 
 **Sprintmind**:
 This app: the board, the tools it gives to agents, and the service that runs both on the server. It is written `sprintmind` where only lowercase letters work, such as in commands.
-_Avoid_: remote-agent (the old name, kept only where stored data depends on it), Agents
+_Avoid_: Agents
 
 **Local server**:
 Sprintmind running in Docker on the user's own computer, reached on that computer itself and, only when phone access is on, from the local network.

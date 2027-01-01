@@ -5,7 +5,7 @@ import type { Proof, PullRequest } from './types';
 const pr = (over: Partial<PullRequest> = {}): PullRequest => ({
   number: 7,
   title: 'Add a greeting',
-  branch: 'ra/7-greeting',
+  branch: 'sm/7-greeting',
   url: 'https://github.com/o/r/pull/7',
   state: 'open',
   merged: false,

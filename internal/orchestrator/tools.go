@@ -489,7 +489,7 @@ func (o *Orchestrator) pushBranch(ctx context.Context, ar *activeRun, branch str
 	if err := o.gh.Fetch(ctx, ar.project.Repo, repo); err != nil {
 		return "", fmt.Errorf("fetch %s: %w", ar.project.Repo, err)
 	}
-	staged := "refs/remote-agent/import/" + branch // the old name, like every private ref (ADR 0020)
+	staged := "refs/sprintmind/import/" + branch
 	if err := o.importBranch(ctx, ar.project.ID, ar.workdir, branch, staged); err != nil {
 		return "", err
 	}
@@ -507,8 +507,8 @@ func (o *Orchestrator) pushBranch(ctx context.Context, ar *activeRun, branch str
 	return strings.TrimSpace(sha), o.gh.Push(ctx, ar.project.Repo, repo, branch)
 }
 
-// ticketBranch matches a ticket's goal branch, ra/<ticket id>-<slug>.
-var ticketBranch = regexp.MustCompile(`^ra/([0-9]+)-`)
+// ticketBranch matches a ticket's goal branch, sm/<ticket id>-<slug>.
+var ticketBranch = regexp.MustCompile(`^sm/([0-9]+)-`)
 
 // ToolPushBranch pushes the branch checked out in the run's workdir. A
 // ticket's run pushes only its own branch. A job's run, until it has one,

@@ -20,7 +20,7 @@
   import Ticket from './views/Ticket.svelte';
   import Login from './views/Login.svelte';
 
-  const LAST = 'ra-project';
+  const LAST = 'sprintmind-project';
   let switching = $state(false);
   let switcher = $state<ReturnType<typeof ProjectSwitcher>>();
 

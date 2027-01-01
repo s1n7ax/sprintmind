@@ -39,7 +39,7 @@ func TestEditTicketEndpoint(t *testing.T) {
 		t.Helper()
 		b, _ := json.Marshal(in)
 		r := httptest.NewRequest(method, path, bytes.NewReader(b))
-		r.Header.Set("X-Requested-With", "remote-agent")
+		r.Header.Set("X-Requested-With", "sprintmind")
 		r.Header.Set("Authorization", "Bearer tok")
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()

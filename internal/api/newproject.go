@@ -45,7 +45,7 @@ func (s *Server) newProject(w http.ResponseWriter, r *http.Request) error {
 
 // setupSteps lists what is left to set up on GitHub for a repository New
 // project created: the token's access when it does not reach it, and the
-// settings docs/deploy.md asks of every project repository, except the ones
+// settings docs/github-tokens.md asks of every project repository, except the ones
 // GitHub already sets on a new repository. They are not read back: that
 // would need the Administration permission, which New project does without.
 func setupSteps(repo domain.CreatedRepo) []domain.SetupStep {

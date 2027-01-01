@@ -6,11 +6,9 @@
 let
   inherit (pkgs) lib;
 
-  # The test server is like the live one (nix/hosts/droplet.nix): it was set up
-  # before the app's rename, so its data folder has the old name (ADR 0020) and
-  # the ids of the app's user are fixed.
-  dataDir = "/var/lib/remote-agent";
-  id = 997;
+  # Not the default, so that the dataDir option is tested. The homelab VM test
+  # covers the default folder.
+  dataDir = "/var/lib/sprintmind-test";
 
   # Fakes for the auto-deploy script: they simulate a deploy without a real
   # flake or nixos-rebuild. App versions are real generations of a profile
@@ -78,8 +76,6 @@ pkgs.testers.runNixOSTest {
           flake = "path:/fake#server";
         };
       };
-      users.users.sprintmind.uid = id;
-      users.groups.sprintmind.gid = id;
       # Only the test drives the timer.
       systemd.timers.sprintmind-auto-deploy.enable = false;
 
@@ -126,18 +122,18 @@ pkgs.testers.runNixOSTest {
       deploy = lib.getExe nodes.server.services.sprintmind.autoDeploy.package;
       bwrap = lib.getExe pkgs.bubblewrap;
       env = lib.concatStringsSep " " [
-        "RA_FLAKE=path:/fake#server"
-        "RA_NIX=/etc/fake/nix"
-        "RA_NIXOS_VERSION=/etc/fake/nixos-version"
-        "RA_NIXOS_REBUILD=/etc/fake/nixos-rebuild"
-        "RA_NIX_STORE=/etc/fake/nix-store"
-        "RA_SYSTEM_PROFILE=${fakeProfile}"
-        "RA_STATE_DIR=/tmp/deploy-state"
+        "SPRINTMIND_DEPLOY_FLAKE=path:/fake#server"
+        "SPRINTMIND_DEPLOY_NIX=/etc/fake/nix"
+        "SPRINTMIND_DEPLOY_NIXOS_VERSION=/etc/fake/nixos-version"
+        "SPRINTMIND_DEPLOY_NIXOS_REBUILD=/etc/fake/nixos-rebuild"
+        "SPRINTMIND_DEPLOY_NIX_STORE=/etc/fake/nix-store"
+        "SPRINTMIND_DEPLOY_SYSTEM_PROFILE=${fakeProfile}"
+        "SPRINTMIND_DEPLOY_STATE_DIR=/tmp/deploy-state"
         # As the module sets it: a wrong path would stop every deploy.
-        "RA_TOKEN_FILE=${nodes.server.systemd.services.sprintmind-auto-deploy.environment.RA_TOKEN_FILE}"
-        "RA_HEALTH_RETRIES=5"
-        "RA_HEALTH_DELAY=1"
-        "RA_POLL_SECS=1"
+        "SPRINTMIND_DEPLOY_TOKEN_FILE=${nodes.server.systemd.services.sprintmind-auto-deploy.environment.SPRINTMIND_DEPLOY_TOKEN_FILE}"
+        "SPRINTMIND_DEPLOY_HEALTH_RETRIES=5"
+        "SPRINTMIND_DEPLOY_HEALTH_DELAY=1"
+        "SPRINTMIND_DEPLOY_POLL_SECS=1"
       ];
     in
     ''
@@ -153,9 +149,9 @@ pkgs.testers.runNixOSTest {
           print("listeners:", listeners)
           assert listeners and all(l.startswith("127.0.0.1:") for l in listeners), listeners
 
-      with subtest("the app uses the data folder it is given, under the user's fixed ids"):
-          owner = server.succeed("stat -c '%U %u:%g' ${dataDir} ${dataDir}/remote-agent.db").splitlines()
-          assert owner == ["sprintmind ${toString id}:${toString id}"] * 2, owner
+      with subtest("the app uses the data folder it is given"):
+          owner = server.succeed("stat -c '%U:%G' ${dataDir} ${dataDir}/sprintmind.db").splitlines()
+          assert owner == ["sprintmind:sprintmind"] * 2, owner
           server.succeed("test ! -e /var/lib/sprintmind")
 
       with subtest("the API needs the login token"):
@@ -299,7 +295,7 @@ pkgs.testers.runNixOSTest {
           server.succeed("curl -fsS http://127.0.0.1:7700/api/idle | jq -e '.draining == false'")
 
       with subtest("auto-deploy unit is wired"):
-          server.succeed("systemctl cat sprintmind-auto-deploy.service | grep -q RA_FLAKE=path:/fake#server")
-          server.succeed("systemctl cat sprintmind-auto-deploy.service | grep -q RA_KEEP_VERSIONS=3")
+          server.succeed("systemctl cat sprintmind-auto-deploy.service | grep -q SPRINTMIND_DEPLOY_FLAKE=path:/fake#server")
+          server.succeed("systemctl cat sprintmind-auto-deploy.service | grep -q SPRINTMIND_DEPLOY_KEEP_VERSIONS=3")
     '';
 }

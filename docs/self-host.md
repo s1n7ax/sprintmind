@@ -2,7 +2,7 @@
 
 Sprintmind runs in Docker on a Mac or on Linux (Apple chip, 64-bit ARM or 64-bit Intel). You need Docker with Compose and nothing else. If `docker compose version` says less than 2.24, update Docker first.
 
-For a server in the cloud that you reach over Tailscale, see [deploy.md](deploy.md) instead.
+To run it in a virtual machine on a NixOS homelab, reached over Tailscale, see [homelab.md](homelab.md) instead.
 
 ## Install
 
@@ -45,11 +45,11 @@ Create an API key in Cursor's dashboard, under API keys, and paste it into **Cur
 A Cursor key can do more than run models. Where your Cursor account is connected to GitHub, the key can also start Cursor's own cloud agents, which push to those repositories, and the app's agents can read the key. So:
 
 - Use a key that reaches as few repositories as possible. The app shows how many a key reaches when you add it, except for service account keys, because Cursor does not say it for those.
-- Protect the default branch of every repository ([how](deploy.md#token-permissions-and-repository-settings)). Then nothing gets on it without a pull request.
+- Protect the default branch of every repository ([how](github-tokens.md#token-permissions-and-repository-settings)). Then nothing gets on it without a pull request.
 
 ### GitHub token
 
-Create a fine-grained token on GitHub for the owner of your repositories and paste it into **GitHub tokens**. The permissions it needs and the settings for each repository are in [deploy.md](deploy.md#token-permissions-and-repository-settings).
+Create a fine-grained token on GitHub for the owner of your repositories and paste it into **GitHub tokens**. The permissions it needs and the settings for each repository are in [github-tokens.md](github-tokens.md#token-permissions-and-repository-settings).
 
 For repositories of a company, pick the organization as the token's resource owner. The organization may have to approve the token before it works; until then, the app cannot reach the repositories.
 
@@ -101,7 +101,7 @@ Add the app to the home screen to get push notifications on an iPhone. To switch
 
 ## Updates
 
-The app updates itself. Every 10 minutes it looks for a new commit on `main` of this repository. When there is one, it waits until no agent is working, builds the new version, switches to it and checks that it works. If it does not, the version before it comes back, and you get a push notification.
+The app updates itself. Every 10 minutes it looks for a new commit on `main` of this repository. When there is one, it waits until no agent is working, builds the new version, switches to it and checks that it works. If it does not, the version before it comes back, and you get a push notification ([how](updates.md#how-updates-flow)).
 
 ```sh
 docker compose exec app /nix/var/nix/profiles/sprintmind/bin/sprintmind-update   # look for an update now

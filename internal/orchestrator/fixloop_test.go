@@ -205,12 +205,12 @@ func TestUserPushWhileWaitingInFix(t *testing.T) {
 // A push between two polls is caught when the fix run is about to start.
 func TestUserPushCaughtBeforeFixStarts(t *testing.T) {
 	h := newHarness(t, withoutRun())
-	sha := externalPush(t, h, "ra/1-x", "x.txt")
-	n, _, err := h.gh.CreatePull(h.ctx, "", "ra/1-x", "main", "x", "", true)
+	sha := externalPush(t, h, "sm/1-x", "x.txt")
+	n, _, err := h.gh.CreatePull(h.ctx, "", "sm/1-x", "main", "x", "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tk := h.newTicket(domain.Ticket{Stage: domain.StageFix, Status: domain.StatusReady, PR: n, Branch: "ra/1-x",
+	tk := h.newTicket(domain.Ticket{Stage: domain.StageFix, Status: domain.StatusReady, PR: n, Branch: "sm/1-x",
 		FixHeadSHA: strings.Repeat("a", 40), FixRounds: 1})
 	moved, err := h.o.pushedBeforeFix(h.ctx, h.project, tk)
 	if err != nil || !moved {

@@ -227,8 +227,8 @@ in
   };
   # One build at a time, next to the agents.
   nix.settings.max-jobs = 1;
-  # As on the droplet: auto-deploy deletes old versions by count, and this
-  # removes only store files nothing uses.
+  # Auto-deploy deletes old versions by count, never by age; this removes only
+  # store files nothing uses.
   nix.gc = {
     automatic = true;
     dates = "weekly";
