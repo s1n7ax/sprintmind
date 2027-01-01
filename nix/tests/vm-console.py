@@ -53,7 +53,12 @@ def run(timeout, command):
         console.settimeout(1)
         # Nobody reads the console while the VM is starting.
         while time.monotonic() < end:
-            console.sendall(f"\r echo {a}''{b}-ready\r".encode())
+            try:
+                console.sendall(f"\r echo {a}''{b}-ready\r".encode())
+            except TimeoutError:
+                # A VM that starts slowly has left so much unread that nothing
+                # more fits. It answers what it has once it reads the console.
+                pass
             if read_until(console, f"{a}{b}-ready", min(end, time.monotonic() + 10)):
                 break
         else:
