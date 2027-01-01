@@ -141,9 +141,8 @@ func (o *Orchestrator) moveLocked(ctx context.Context, id int64, startOver bool,
 	}
 	mv.ticket = t
 	if ar := o.activeFor(id); ar != nil {
+		ar.park(startOver)
 		ar.mu.Lock()
-		ar.parked = true
-		ar.startOver = ar.startOver || startOver
 		if !ar.settled {
 			mv.live = ar
 		}

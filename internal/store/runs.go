@@ -73,11 +73,10 @@ func (s *Store) RunsSince(ctx context.Context, t domain.Ticket) ([]domain.Run, e
 	return s.runs(ctx, `ticket_id = ? AND id > ? ORDER BY id DESC`, t.ID, t.FreshAfterRun)
 }
 
-// EverStarted reports whether a run of the ticket ever reached its start,
-// since its latest Start over. A
-// run that failed before its agent launched has no start time and does not
-// count; one with any other status does, even without a start time (the app
-// stopped between launching the agent and recording it).
+// EverStarted reports whether a run of the ticket reached its start since its
+// latest Start over. A run that failed before its agent launched has no start
+// time and does not count; one with any other status does, even without a
+// start time (the app stopped between launching the agent and recording it).
 func (s *Store) EverStarted(ctx context.Context, t domain.Ticket) (bool, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs WHERE ticket_id = ? AND id > ?

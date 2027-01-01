@@ -311,9 +311,10 @@ func TestStartOver(t *testing.T) {
 		t.Fatalf("runs = %d, want the %d from before, the last stopped", len(after), len(before))
 	}
 	for _, d := range []string{"work", "home"} {
-		if _, err := os.Stat(filepath.Join(h.o.repoDir(h.project.ID), "..", d, itoa(tk.ID))); !os.IsNotExist(err) {
-			t.Errorf("the %s folder is still there: %v", d, err)
-		}
+		eventually(t, "the "+d+" folder to go", func() bool {
+			_, err := os.Stat(filepath.Join(h.o.repoDir(h.project.ID), "..", d, itoa(tk.ID)))
+			return os.IsNotExist(err)
+		})
 	}
 	h.staysInBacklog(tk.ID)
 	if _, err := h.o.MoveToBacklog(h.ctx, tk.ID, true); !errors.Is(err, ErrInvalid) {
@@ -487,4 +488,36 @@ func TestStartOverCIFailureTicket(t *testing.T) {
 	if got := h.toBacklog(tk.ID, true); got.Stage != domain.StageDesign || got.Requirement != "" {
 		t.Fatalf("started over = %s, requirement %q", got.Stage, got.Requirement)
 	}
+}
+
+// Re-verify and then a move to the backlog, both while the same fix run still
+// ends: the last one counts, also when the app shuts down at that moment.
+func TestMoveAfterReverify(t *testing.T) {
+	h := newHarness(t)
+	tk := h.newTicket(domain.Ticket{Stage: domain.StageBuild})
+	n, _ := buildToPR(t, h, tk)
+	h.gh.setCI(n, "failure")
+	r := h.nextRun()
+	if r.Info.Stage != domain.StageFix {
+		t.Fatalf("run = %s, want fix", r.Info.Stage)
+	}
+	r.Sess.setStuck(true)
+	h.gh.setCI(n, "pending") // it must not send the ticket on
+	done := make(chan error, 2)
+	go func() { _, err := h.o.Reverify(h.ctx, tk.ID); done <- err }()
+	h.waitState(tk.ID, domain.StatusWaiting, domain.StageCI)
+	go func() { _, err := h.o.MoveToBacklog(h.ctx, tk.ID, false); done <- err }()
+	h.waitState(tk.ID, domain.StatusBacklog, domain.StageCI)
+	ar := h.o.activeFor(tk.ID)
+	ar.mu.Lock()
+	ar.shutdown = true
+	ar.mu.Unlock()
+	r.Sess.Finish(agent.Event{Err: agent.ErrStopped})
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.waitInactive(tk.ID)
+	h.staysInBacklog(tk.ID)
 }

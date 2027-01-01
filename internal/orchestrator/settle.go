@@ -150,12 +150,17 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		}
 		return
 	}
-	if startOver || (parked && !reverify) {
+	if parked {
 		// The user moved the ticket to the backlog, and may have started it
 		// again already: it stays where they put it, however the run ended.
 		// A handover note is kept for when it continues.
 		if planned != nil && !startOver {
 			t.PlannedWait = planned
+		}
+		if reverify { // pressed during the run too; its rounds go, as below
+			if err := o.cancelOpenRounds(ctx, t.ID); err != nil {
+				o.log.Error("settle: cancel rounds after re-verify", "err", err)
+			}
 		}
 		if err := o.save(ctx, &t); err != nil {
 			o.log.Error("settle: save ticket", "err", err)

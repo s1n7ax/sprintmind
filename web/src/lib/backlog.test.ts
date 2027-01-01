@@ -54,7 +54,7 @@ describe('startOverLoss', () => {
     );
     expect(startOverLoss(d)).toEqual([
       'The fix run that is working now (it is stopped)',
-      'All 2 question rounds and their answers',
+      '2 question rounds and their answers',
       'The requirement',
       'The design decisions',
       'The prototypes and their preview',

@@ -118,6 +118,15 @@ func (ar *activeRun) markReverify() {
 	ar.mu.Unlock()
 }
 
+// park tells settle that the user moved the ticket to the backlog while the
+// run worked, and whether they had it start over. The caller holds tmu.
+func (ar *activeRun) park(startOver bool) {
+	ar.mu.Lock()
+	ar.parked = true
+	ar.startOver = ar.startOver || startOver
+	ar.mu.Unlock()
+}
+
 // movedToBacklog reports whether the user moved the run's ticket to the
 // backlog during the run, and whether they had it start over.
 func (ar *activeRun) movedToBacklog() (parked, startOver bool) {
@@ -350,10 +359,7 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask userMe
 			return errUnchanged
 		}
 		if !isConversation(*c) && (c.Status == domain.StatusBacklog || c.FreshAfterRun != fresh) {
-			ar.mu.Lock()
-			ar.parked = true
-			ar.startOver = ar.startOver || c.FreshAfterRun != fresh
-			ar.mu.Unlock()
+			ar.park(c.FreshAfterRun != fresh)
 			return errUnchanged
 		}
 		if c.Kind == domain.KindTicket && c.Status == domain.StatusNeedsInput {

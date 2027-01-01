@@ -23,7 +23,7 @@ export function startOverLoss(d: TicketDetail): string[] {
   const live = d.runs.find((r) => ['queued', 'running', 'paused'].includes(r.status));
   if (live) out.push(`The ${live.stage} run that is working now (it is stopped)`);
   if (d.rounds.length === 1) out.push('The question round and its answers');
-  else if (d.rounds.length) out.push(`All ${d.rounds.length} question rounds and their answers`);
+  else if (d.rounds.length) out.push(`${d.rounds.length} question rounds and their answers`);
   if (t.requirement) out.push('The requirement');
   if (t.decisions) out.push('The design decisions');
   if (d.prototypes.length) out.push('The prototypes and their preview');
