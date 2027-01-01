@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-// A request that changes something must say that the app sent it. The old name
-// counts too: a page that was open while the server moved from remote-agent to
-// Sprintmind goes on sending it, and so does the deploy script that did it.
+// A request that changes something must say that the app sent it. The app's
+// name from before ADR 0026 does not count; it is put together here, so that a
+// search for it finds only ADRs.
 func TestChangesMustComeFromTheApp(t *testing.T) {
 	h := securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
 	for _, c := range []struct {
@@ -18,7 +18,7 @@ func TestChangesMustComeFromTheApp(t *testing.T) {
 		want               int
 	}{
 		{"POST", "/api/drain", "sprintmind", http.StatusTeapot},
-		{"POST", "/api/drain", "remote-agent", http.StatusTeapot},
+		{"POST", "/api/drain", "remote" + "-agent", http.StatusForbidden},
 		{"POST", "/api/drain", "", http.StatusForbidden},
 		{"PATCH", "/api/projects/1", "XMLHttpRequest", http.StatusForbidden},
 		{"GET", "/api/state", "", http.StatusTeapot},

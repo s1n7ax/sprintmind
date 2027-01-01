@@ -182,7 +182,7 @@ func TestInReviewHeadMovedReverifies(t *testing.T) {
 	h := newHarness(t)
 	h.o.Drain(true)
 	const verified = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	n := h.gh.addPull(PullState{Branch: "ra/1-x", HeadSHA: verified, CI: "success"})
+	n := h.gh.addPull(PullState{Branch: "sm/1-x", HeadSHA: verified, CI: "success"})
 	tk := h.newTicket(domain.Ticket{Stage: domain.StageCI, Status: domain.StatusInReview, PR: n, VerifiedSHA: verified})
 
 	time.Sleep(100 * time.Millisecond) // several CI polls
@@ -205,7 +205,7 @@ func TestMergeRefusesUnverifiedHead(t *testing.T) {
 	h := newHarness(t)
 	h.o.Drain(true)
 	const verified = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	n := h.gh.addPull(PullState{Branch: "ra/1-x", HeadSHA: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", CI: "success"})
+	n := h.gh.addPull(PullState{Branch: "sm/1-x", HeadSHA: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", CI: "success"})
 	tk := h.newTicket(domain.Ticket{Stage: domain.StageCI, Status: domain.StatusInReview, PR: n, VerifiedSHA: verified})
 
 	err := h.o.MergeAt(h.ctx, h.project.ID, n, "squash", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
@@ -266,7 +266,7 @@ func TestPushBranchRefusesOtherTicketsBranch(t *testing.T) {
 	r := h.nextRun()
 	own := mustGit(t, r.Info.Workdir, "symbolic-ref", "--short", "HEAD")
 
-	mustGit(t, r.Info.Workdir, "checkout", "-q", "-b", "ra/999-someone-else")
+	mustGit(t, r.Info.Workdir, "checkout", "-q", "-b", "sm/999-someone-else")
 	commit(t, r.Info.Workdir, "x.txt", "x\n")
 	if _, err := h.o.ToolPushBranch(h.ctx, r.ID()); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("push of another ticket's branch: err = %v, want ErrInvalid", err)
@@ -297,7 +297,7 @@ func TestJobPushRefusesTicketBranches(t *testing.T) {
 		t.Fatalf("run for ticket %d, want the job", r.Info.TicketID)
 	}
 
-	mustGit(t, r.Info.Workdir, "checkout", "-q", "-b", fmt.Sprintf("ra/%d-add-dark-mode", other.ID))
+	mustGit(t, r.Info.Workdir, "checkout", "-q", "-b", fmt.Sprintf("sm/%d-add-dark-mode", other.ID))
 	commit(t, r.Info.Workdir, "x.txt", "x\n")
 	if _, err := h.o.ToolPushBranch(h.ctx, r.ID()); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("job push of ticket %d's branch: err = %v, want ErrInvalid", other.ID, err)

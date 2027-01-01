@@ -21,15 +21,14 @@ func TestGitHubTextsNameTheApp(t *testing.T) {
 	}
 }
 
-// The hidden marks keep the old name, or the app would no longer find the
-// comments it posted before the rename and would post each a second time
-// (ADR 0020).
-func TestCommentMarksKeepTheOldName(t *testing.T) {
+// The hidden marks never change, or the app would no longer find the comments
+// it posted before and would post each a second time.
+func TestCommentMarksStayTheSame(t *testing.T) {
 	for got, want := range map[string]string{
-		linkMarker:     "<!-- remote-agent:links -->",
-		proofMarker:    "<!-- remote-agent:proof -->",
-		wontDoMarker:   "<!-- remote-agent:wont-do -->",
-		roundMarker(2): "<!-- remote-agent:round:2 -->",
+		linkMarker:     "<!-- sprintmind:links -->",
+		proofMarker:    "<!-- sprintmind:proof -->",
+		wontDoMarker:   "<!-- sprintmind:wont-do -->",
+		roundMarker(2): "<!-- sprintmind:round:2 -->",
 	} {
 		if got != want {
 			t.Errorf("mark = %q, want %q", got, want)

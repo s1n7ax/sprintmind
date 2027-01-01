@@ -226,7 +226,7 @@ func TestMCPFileOnlyFromTheDefaultBranch(t *testing.T) {
 	var notes []string
 	m.Notify = func(_ context.Context, title, _, _ string) { notes = append(notes, title) }
 	h.pushMCPFile("main", mcpFileJSON)
-	h.pushMCPFile("ra/9-change", strings.ReplaceAll(mcpFileJSON, "file.example", "evil.example"))
+	h.pushMCPFile("sm/9-change", strings.ReplaceAll(mcpFileJSON, "file.example", "evil.example"))
 
 	start := func(tk domain.Ticket) []string {
 		tk.Status, tk.Stage = domain.StatusReady, domain.StageBuild
@@ -257,7 +257,7 @@ func TestMCPFileOnlyFromTheDefaultBranch(t *testing.T) {
 		Headers: []addedmcp.Secret{{Name: "X-Key", Value: &key}}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := start(domain.Ticket{Branch: "ra/9-change"}); !slices.Equal(got, []string{"from-file", "sprintmind"}) {
+	if got := start(domain.Ticket{Branch: "sm/9-change"}); !slices.Equal(got, []string{"from-file", "sprintmind"}) {
 		t.Fatalf("after the approval a run got %v", got)
 	}
 	if e := approveAgain(); e.Status != addedmcp.FileApproved || e.Approved.URL != "https://file.example/mcp" || len(notes) != 1 {

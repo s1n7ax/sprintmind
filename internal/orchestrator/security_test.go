@@ -297,9 +297,9 @@ func TestResumeDoesNotCopySymlinkedTranscript(t *testing.T) {
 	h.newTicket(domain.Ticket{Agent: domain.AgentClaude})
 	r1 := h.nextRun()
 	r1.Sess.Emit(agent.Event{SessionID: "sess-1"})
-	db := filepath.Join(h.cfg.DataDir, "remote-agent.db")
+	db := filepath.Join(h.cfg.DataDir, "sprintmind.db")
 	writeFile(t, db, "secret db")
-	for dir, target := range map[string]string{"abs": db, "rel": "../../../../../../../remote-agent.db"} {
+	for dir, target := range map[string]string{"abs": db, "rel": "../../../../../../../sprintmind.db"} {
 		link := filepath.Join(r1.Spec.ConfigDir, "projects", dir, "sess-1.jsonl")
 		if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
 			t.Fatal(err)

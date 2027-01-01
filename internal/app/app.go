@@ -38,8 +38,7 @@ func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, lo
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return err
 	}
-	// The file keeps the app's old name, on new servers too (ADR 0020).
-	st, err := store.Open(cfg.Path("remote-agent.db"))
+	st, err := store.Open(cfg.Path("sprintmind.db"))
 	if err != nil {
 		return err
 	}

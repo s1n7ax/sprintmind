@@ -5,8 +5,8 @@
 import { newPlace, placeOf } from './outbox';
 import { href, router, type Route } from './router.svelte';
 
-const OPEN = 'ra-manager-open';
-const SHOWN = 'ra-manager-shown';
+const OPEN = 'sprintmind-manager-open';
+const SHOWN = 'sprintmind-manager-shown';
 
 /** The width from which the panel is a sidebar; below it, it is a sheet over the page. Same as the CSS. */
 const isWide = () => matchMedia('(min-width: 900px)').matches;

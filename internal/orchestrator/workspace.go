@@ -59,7 +59,7 @@ func (o *Orchestrator) remoteURL(repo string) string {
 
 var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
-// branchName returns a ticket's goal branch: ra/<id>-<slug>.
+// branchName returns a ticket's goal branch: sm/<id>-<slug>.
 func branchName(t domain.Ticket) string {
 	slug := strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(t.Title), "-"), "-")
 	if len(slug) > 40 {
@@ -68,7 +68,7 @@ func branchName(t domain.Ticket) string {
 	if slug == "" {
 		slug = "ticket"
 	}
-	return fmt.Sprintf("ra/%d-%s", t.ID, slug)
+	return fmt.Sprintf("sm/%d-%s", t.ID, slug)
 }
 
 // onDefaultBranch reports whether t's clone starts on the default branch

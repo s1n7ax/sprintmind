@@ -108,7 +108,7 @@ export interface OutboxOptions {
 }
 
 /** Storage entries, one per message, so two open tabs never overwrite each other's messages. */
-const PREFIX = 'ra-unsent/';
+const PREFIX = 'sprintmind-unsent/';
 const TIMEOUT_MS = 120_000;
 const CLOSED = 'The app was closed before this message was sent.';
 

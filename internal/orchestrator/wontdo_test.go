@@ -20,10 +20,10 @@ func (g *fakeGitHub) setFailState(err error) {
 // poller leaves it alone, and Reopen plus Start bring it back through CI.
 func TestWontDoInReviewThenReopen(t *testing.T) {
 	h := newHarness(t)
-	n := h.gh.addPull(PullState{Branch: "ra/1-x", HeadSHA: "abc", CI: "success",
+	n := h.gh.addPull(PullState{Branch: "sm/1-x", HeadSHA: "abc", CI: "success",
 		Checks: []Check{{Name: "test", Status: "completed", Conclusion: "success"}}})
 	tk := h.newTicket(domain.Ticket{Status: domain.StatusInReview, Stage: domain.StageCI, Issue: 50, PR: n,
-		VerifiedSHA: "abc", Branch: "ra/1-x", Requirement: "req", Decisions: "dec"})
+		VerifiedSHA: "abc", Branch: "sm/1-x", Requirement: "req", Decisions: "dec"})
 
 	got, err := h.o.WontDo(h.ctx, tk.ID, "  superseded by #9  ")
 	if err != nil {
@@ -66,7 +66,7 @@ func TestWontDoInReviewThenReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	if re.Status != domain.StatusBacklog || re.Stage != domain.StageCI || re.WontDo() || re.WontDoReason != "" ||
-		re.PR != n || re.Issue != 50 || re.Branch != "ra/1-x" || re.Requirement != "req" || re.Decisions != "dec" {
+		re.PR != n || re.Issue != 50 || re.Branch != "sm/1-x" || re.Requirement != "req" || re.Decisions != "dec" {
 		t.Fatalf("after reopen: %+v", re)
 	}
 	if pr, _ := h.gh.Pull(h.ctx, "", n); pr.State != "open" {
@@ -141,7 +141,7 @@ func TestWontDoStopsActiveRun(t *testing.T) {
 func TestWontDoGitHubFailureAndJobs(t *testing.T) {
 	h := newHarness(t)
 	h.o.Drain(true)
-	n := h.gh.addPull(PullState{Branch: "ra/2-x", HeadSHA: "def", CI: "pending"})
+	n := h.gh.addPull(PullState{Branch: "sm/2-x", HeadSHA: "def", CI: "pending"})
 	tk := h.newTicket(domain.Ticket{Status: domain.StatusWaiting, Stage: domain.StageCI, Issue: 70, PR: n})
 	h.gh.setFailState(errors.New("boom"))
 

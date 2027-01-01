@@ -256,20 +256,20 @@ describe('storage', () => {
     b.add(1, chat, 'a');
     await requests[0].ok();
     expect(states(b)).toEqual(['a:sent']);
-    store.setItem('ra-unsent/x', '{broken');
-    store.setItem('ra-project', '1');
+    store.setItem('sprintmind-unsent/x', '{broken');
+    store.setItem('sprintmind-project', '1');
     expect(open().items).toEqual([]);
   });
 
   it('follows another tab', async () => {
     const b = open();
     const other: Unsent = { key: 'k', projectId: 1, to: chat, text: 'x', at: 1, state: 'failed', error: 'e' };
-    b.stored('ra-unsent/k', JSON.stringify(other));
+    b.stored('sprintmind-unsent/k', JSON.stringify(other));
     expect(states(b)).toEqual(['x:failed']);
-    b.stored('ra-unsent/k', null);
+    b.stored('sprintmind-unsent/k', null);
     expect(b.items).toEqual([]);
     const mine = b.add(1, chat, 'mine');
-    b.stored(`ra-unsent/${mine.key}`, null);
+    b.stored(`sprintmind-unsent/${mine.key}`, null);
     expect(states(b)).toEqual(['mine:sending']);
   });
 });

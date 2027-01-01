@@ -185,7 +185,7 @@ func TestPushRefusesWorkflowChanges(t *testing.T) {
 	if gitQuiet(h.ctx, repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch) == nil {
 		t.Fatal("the refused branch landed in repo/")
 	}
-	if out, _ := gitOutput(h.ctx, repo, "for-each-ref", "refs/remote-agent/"); strings.TrimSpace(out) != "" {
+	if out, _ := gitOutput(h.ctx, repo, "for-each-ref", "refs/sprintmind/"); strings.TrimSpace(out) != "" {
 		t.Fatalf("staging refs left in repo/: %s", out)
 	}
 
@@ -331,7 +331,7 @@ func TestMergeRefusesStalePanel(t *testing.T) {
 	h.o.Drain(true)
 	const x = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const y = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	n := h.gh.addPull(PullState{Branch: "ra/1-x", HeadSHA: x, CI: "success"})
+	n := h.gh.addPull(PullState{Branch: "sm/1-x", HeadSHA: x, CI: "success"})
 	tk := h.newTicket(domain.Ticket{Stage: domain.StageCI, Status: domain.StatusInReview, PR: n, VerifiedSHA: x})
 	seen := h.ticket(tk.ID).VerifiedSHA // what the user's panel shows
 

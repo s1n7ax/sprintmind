@@ -1944,7 +1944,7 @@ test.describe('the Manager panel', () => {
     expect(here.x).toBeGreaterThan(200);
     expect(here.y).toBe(10);
     // The board notes its place on the scroll event, a frame later.
-    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('ra-board/1') ?? '{"y":{}}').y.in_review)).toBe(10);
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('sprintmind-board/1') ?? '{"y":{}}').y.in_review)).toBe(10);
     return here;
   }
 
@@ -2141,7 +2141,7 @@ test.describe('the Manager panel', () => {
     await panel(page).locator('.conv .open').first().click();
     await expect(panel(page).getByRole('heading', { level: 3 }).first()).not.toHaveText('Conversation'); // loaded
     const title = await panel(page).getByRole('heading', { level: 3 }).first().textContent();
-    const id = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ra-manager-shown')!)[1].conversationId as number);
+    const id = await page.evaluate(() => JSON.parse(sessionStorage.getItem('sprintmind-manager-shown')!)[1].conversationId as number);
     await page.getByRole('button', { name: 'Back to conversations' }).click();
     await page.getByRole('button', { name: 'Close the Manager' }).click();
     // The screen under it is neither built anew nor scrolled.

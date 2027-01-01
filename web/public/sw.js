@@ -5,7 +5,7 @@
 // same cache: this is how a new manifest reaches a device. Under a new name the
 // cache would start empty, and a page still open from before the update would
 // lose the parts it loads on demand, like the markdown editor.
-const CACHE = 'ra-shell-v1';
+const CACHE = 'sprintmind-shell-v1';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {

@@ -150,9 +150,9 @@ func newFakeGH(t *testing.T) *fakeGH {
 		case r.Method == http.MethodPatch && (strings.HasPrefix(parts[2], "issues/") || strings.HasPrefix(parts[2], "pulls/")):
 			_, _ = io.WriteString(w, `{"number": 7, "state": "closed"}`)
 		case parts[2] == "pulls":
-			_, _ = fmt.Fprintf(w, `[{"number": 7, "state": "open", "updated_at": %q, "head": {"ref": "ra/7", "sha": "abc"}}]`, time.Now().UTC().Format(time.RFC3339))
+			_, _ = fmt.Fprintf(w, `[{"number": 7, "state": "open", "updated_at": %q, "head": {"ref": "sm/7", "sha": "abc"}}]`, time.Now().UTC().Format(time.RFC3339))
 		case parts[2] == "pulls/7":
-			_, _ = io.WriteString(w, `{"number": 7, "state": "open", "head": {"ref": "ra/7", "sha": "abc"}}`)
+			_, _ = io.WriteString(w, `{"number": 7, "state": "open", "head": {"ref": "sm/7", "sha": "abc"}}`)
 		case parts[2] == "commits/abc/check-runs":
 			_, _ = io.WriteString(w, `{"check_runs": [{"id": 5, "name": "test", "status": "completed", "conclusion": "success"}]}`)
 		case parts[2] == "commits/abc/status":
