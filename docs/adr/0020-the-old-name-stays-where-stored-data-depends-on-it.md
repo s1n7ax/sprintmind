@@ -1,3 +1,7 @@
+---
+status: superseded by ADR-0026
+---
+
 # The old name stays where stored data depends on it
 
 The app was renamed from remote-agent to Sprintmind on a server that was already in use. Everything a person reads or types took the new name, but the live server keeps the old one for its data folder (`/var/lib/remote-agent`), its secrets folder (`/var/lib/secrets/remote-agent`) and its host name, which is the web address. The app also keeps the old name in what its stored data depends on and nobody sees: the database file, the hidden marks by which it finds its own GitHub comments, and its private git refs. `nix/hosts/droplet.nix` and the code keep these on purpose, so they are not leftovers to tidy up.
