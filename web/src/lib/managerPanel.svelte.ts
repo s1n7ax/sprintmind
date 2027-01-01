@@ -1,4 +1,4 @@
-// The Manager panel: open or closed, the conversation each project shows, and
+// The Manager panel: open or closed, its width, the conversation each project shows, and
 // half-typed messages. It lives outside the routes, so moving between screens
 // never touches it.
 
@@ -6,6 +6,7 @@ import { newPlace, placeOf } from './outbox';
 import { href, router, type Route } from './router.svelte';
 
 const OPEN = 'sprintmind-manager-open';
+const WIDTH = 'sprintmind-manager-width';
 const SHOWN = 'sprintmind-manager-shown';
 
 /** The width from which the panel is a sidebar; below it, it is a sheet over the page. Same as the CSS. */
@@ -25,9 +26,11 @@ function read(storage: () => Storage, key: string): string | null {
   }
 }
 
-function write(storage: () => Storage, key: string, value: string): void {
+/** Keeps the value, or with null removes the entry. */
+function write(storage: () => Storage, key: string, value: string | null): void {
   try {
-    storage().setItem(key, value);
+    if (value === null) storage().removeItem(key);
+    else storage().setItem(key, value);
   } catch {
     // storage unavailable
   }
@@ -47,6 +50,8 @@ const onSheetEntry = () => !!history.state?.managerSheet;
 class ManagerPanel {
   /** A computer remembers it across reloads; a phone starts with the page, not covered by the sheet. */
   open = $state(isWide() && read(() => localStorage, OPEN) === '1');
+  /** The width in px the user chose on a computer, or null for the default; the CSS fits it to the window. */
+  width = $state(Number(read(() => localStorage, WIDTH)) || null);
   #shown = $state.raw(readShown());
   /** Half-typed messages, by the place they are for: see `placeOf`, and `p<project>` for a new conversation. */
   texts = $state<Record<string, string>>({});
@@ -63,6 +68,11 @@ class ManagerPanel {
     if (isWide()) write(() => localStorage, OPEN, open ? '1' : '0');
     if (!open && onSheetEntry()) history.back();
     else if (open && !isWide() && !onSheetEntry()) history.pushState({ managerSheet: true }, '');
+  }
+
+  /** Remembers the width on this device; a drag does so only at its end. */
+  saveWidth(): void {
+    write(() => localStorage, WIDTH, this.width === null ? null : String(this.width));
   }
 
   shown(projectId: number): Shown {

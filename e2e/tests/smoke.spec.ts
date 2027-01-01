@@ -2054,6 +2054,108 @@ test.describe('the Manager panel', () => {
       await expect(page).toHaveURL(/\/t\/102/);
       await expect(panel(page)).toBeVisible();
     });
+
+    test.describe('its edge', () => {
+      const edge = (page: Page) => panel(page).getByRole('separator', { name: 'Resize the Manager' });
+      const box = async (l: Locator) => (await l.boundingBox())!;
+      const width = async (page: Page) => Math.round((await box(panel(page))).width);
+      const pageWidth = async (page: Page) => Math.round((await box(page.locator('main'))).width);
+      /** Takes the edge and moves it by dx, still holding it. */
+      async function pull(page: Page, dx: number) {
+        const b = await box(edge(page));
+        const [x, y] = [b.x + b.width / 2, b.y + 300];
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + dx, y, { steps: 5 });
+      }
+      async function dragBy(page: Page, dx: number) {
+        await pull(page, dx);
+        await page.mouse.up();
+      }
+
+      test.beforeEach(async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 800 });
+        await toggle(page).click();
+        await expect(ask(page)).toBeVisible();
+        // The edge is in its place once the panel has slid in.
+        await panel(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+      });
+
+      test('drags the panel wider and narrower, within limits, and a double-click resets it', async ({ page }) => {
+        expect(await width(page)).toBe(432);
+        await expect(edge(page)).toHaveCSS('cursor', 'col-resize');
+        await pull(page, -100);
+        expect(await width(page)).toBe(532); // while the pointer is still down
+        expect(await pageWidth(page)).toBe(908);
+        const button = await box(page.getByRole('button', { name: 'New ticket' }));
+        expect(button.x + button.width).toBeLessThanOrEqual(908);
+        await page.mouse.up();
+        await page.mouse.move(300, 300);
+        expect(await width(page)).toBe(532); // released
+        await dragBy(page, 50);
+        expect(await width(page)).toBe(482);
+
+        await dragBy(page, 800);
+        expect(await width(page)).toBe(320);
+        await dragBy(page, -1000);
+        expect(await width(page)).toBe(880);
+        expect(await pageWidth(page)).toBe(560);
+
+        await edge(page).dblclick();
+        expect(await width(page)).toBe(432);
+        await page.reload();
+        await expect(panel(page)).toBeVisible();
+        expect(await width(page)).toBe(432);
+      });
+
+      test('moves with the arrow keys and tells its width', async ({ page }) => {
+        await edge(page).focus();
+        await expect(edge(page)).toHaveAttribute('aria-valuenow', '432');
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('ArrowLeft');
+        await expect(edge(page)).toHaveAttribute('aria-valuenow', '464');
+        expect(await width(page)).toBe(464);
+        await page.keyboard.press('ArrowRight');
+        await expect(edge(page)).toHaveAttribute('aria-valuenow', '448');
+        await expect(edge(page)).toHaveAttribute('aria-valuemin', '320');
+        await expect(edge(page)).toHaveAttribute('aria-valuemax', '880');
+      });
+
+      test('keeps the chosen width through closing, reloading, another project and a smaller window', async ({ page }) => {
+        await dragBy(page, -268);
+        expect(await width(page)).toBe(700);
+        await toggle(page).click();
+        await expect(panel(page)).toHaveCount(0);
+        expect(await pageWidth(page)).toBe(1440);
+        await toggle(page).click();
+        expect(await width(page)).toBe(700);
+        await page.reload();
+        await expect(panel(page)).toBeVisible();
+        expect(await width(page)).toBe(700);
+        await go(page, '#/p/2/board');
+        await expect(page.locator('.pname')).not.toHaveText('sprintmind');
+        expect(await width(page)).toBe(700);
+
+        await page.setViewportSize({ width: 1000, height: 800 });
+        await expect.poll(() => width(page)).toBe(440);
+        // Pushing against the limit does not overwrite the choice.
+        await edge(page).press('ArrowLeft');
+        await page.setViewportSize({ width: 1440, height: 800 });
+        await expect.poll(() => width(page)).toBe(700);
+
+        // A phone's sheet has no edge and keeps its size.
+        await page.setViewportSize({ width: 390, height: 800 });
+        await expect(edge(page)).toHaveCount(0);
+        await expect.poll(() => box(panel(page))).toEqual({ x: 0, y: 44, width: 390, height: 756 });
+      });
+
+      test('leaves the default width as it was', async ({ page }) => {
+        for (const [window, w] of [[900, 340], [1280, 384], [1920, 440]]) {
+          await page.setViewportSize({ width: window, height: 800 });
+          await expect.poll(() => width(page)).toBe(w);
+        }
+      });
+    });
   });
 
   test.describe('on a phone', () => {
