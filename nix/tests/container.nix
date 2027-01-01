@@ -190,7 +190,7 @@ pkgs.testers.runNixOSTest {
 
     def update(rev, version):
         server.succeed(f"echo {rev} > /fake/state/rev; echo {version} > /fake/state/version")
-        env = "-e RA_NIX=${fakeNix} -e RA_NIX_STORE=${fakeNixStore} -e RA_HEALTH_RETRIES=10 -e RA_HEALTH_DELAY=2 -e RA_POLL_SECS=1"
+        env = "-e SPRINTMIND_DEPLOY_NIX=${fakeNix} -e SPRINTMIND_DEPLOY_NIX_STORE=${fakeNixStore} -e SPRINTMIND_DEPLOY_HEALTH_RETRIES=10 -e SPRINTMIND_DEPLOY_HEALTH_DELAY=2 -e SPRINTMIND_DEPLOY_POLL_SECS=1"
         code, out = server.execute(inside("${profile}/bin/sprintmind-update", env) + " 2>&1", timeout=300)
         print(out)
         return code, out

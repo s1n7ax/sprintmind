@@ -139,7 +139,7 @@ let
     text = ''
       case "''${1:-} ''${2:-}" in
         "switch --flake")
-          version=$("''${RA_NIX:-nix}" build --no-link --print-out-paths "$3")
+          version=$("''${SPRINTMIND_DEPLOY_NIX:-nix}" build --no-link --print-out-paths "$3")
           nix-env --profile ${profile} --set "$version"
           ;;
         "switch --rollback")
@@ -178,12 +178,12 @@ let
         exit 0
       fi
 
-      export RA_FLAKE="''${SPRINTMIND_FLAKE:?SPRINTMIND_FLAKE must be set}#container"
-      export RA_SYSTEM_PROFILE=${profile}
-      export RA_STATE_DIR=/nix/var/sprintmind
-      export RA_TOKEN_FILE=${dataDir}/login-token
-      export RA_NIXOS_REBUILD=sprintmind-rebuild
-      export RA_NIXOS_VERSION=${pkgs.writeShellScript "sprintmind-revision" "cat ${profile}/share/sprintmind/revision"}
+      export SPRINTMIND_DEPLOY_FLAKE="''${SPRINTMIND_FLAKE:?SPRINTMIND_FLAKE must be set}#container"
+      export SPRINTMIND_DEPLOY_SYSTEM_PROFILE=${profile}
+      export SPRINTMIND_DEPLOY_STATE_DIR=/nix/var/sprintmind
+      export SPRINTMIND_DEPLOY_TOKEN_FILE=${dataDir}/login-token
+      export SPRINTMIND_DEPLOY_NIXOS_REBUILD=sprintmind-rebuild
+      export SPRINTMIND_DEPLOY_NIXOS_VERSION=${pkgs.writeShellScript "sprintmind-revision" "cat ${profile}/share/sprintmind/revision"}
       export NIX_CONFIG="experimental-features = nix-command flakes"
       exec ${lib.getExe (runtime.autoDeploy sprintmind)}
     '';
