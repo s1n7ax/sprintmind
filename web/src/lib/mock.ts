@@ -1,13 +1,16 @@
 // In-memory mock of the API for development and screenshots.
-// Enabled by `?mock` in the URL or VITE_MOCK=1.
+// Enabled by `?mock` in the URL or VITE_MOCK=1. `?mock=long` puts a very long
+// word into every text, to see whether a screen still fits a phone.
 
 import { ApiError, setArtifactResolver, setEventSource, setTransport, type Transport } from './api';
 import { MAX_IMAGE_MB, MAX_IMAGES } from './images';
 import { inQuestionLane } from './lane';
+import { lengthen, shorten } from './longText';
 import { PLATFORM_LABEL, platformOf } from './models';
 import { progress } from './questions';
 import type {
   Account,
+  AddedMcpServer,
   Artifact,
   CIWorkflow,
   Conversation,
@@ -19,12 +22,15 @@ import type {
   BenchmarkResult,
   ChangeRequest,
   EventKind,
+  McpFileServer,
+  McpServerList,
   MessageData,
   NewProjectResult,
   NotifyEvent,
   Platform,
   PreviewInfo,
   Project,
+  ProjectMcpList,
   Proof,
   Prototype,
   PullRequest,
@@ -1597,6 +1603,46 @@ on('PUT', '/api/notifications', (_m, b) => {
 on('POST', '/api/push/subscribe', () => ({ subscribed: true }));
 on('POST', '/api/push/test', () => ({ sent: true }));
 
+// ---------- MCP servers ----------
+
+const mcpServer = (s: Pick<AddedMcpServer, 'name' | 'kind'> & Partial<AddedMcpServer>): AddedMcpServer => ({
+  args: [],
+  env: [],
+  headers: [],
+  clientSecretSet: false,
+  browser: false,
+  version: 1,
+  createdAt: ago(60 * 24 * 4),
+  updatedAt: ago(60 * 24 * 4),
+  ...s,
+});
+const sentry: McpFileServer = { name: 'sentry', transport: 'command', command: 'npx', args: ['-y', '@sentry/mcp-server'], env: ['SENTRY_TOKEN'], headers: [], hash: 'h2' };
+const mcpList: McpServerList = {
+  configured: [{ name: 'playwright', kind: 'command', browser: true }],
+  added: [
+    mcpServer({ name: 'docs', kind: 'command', command: 'npx', args: ['-y', '@acme/docs-mcp'], env: ['DOCS_API_KEY'] }),
+    mcpServer({ name: 'tracker', kind: 'sign_in', url: 'https://mcp.tracker.example/mcp', signIn: 'sign_in_expired', signInError: 'the provider refused to renew the sign-in' }),
+  ],
+};
+const projectMcpList: ProjectMcpList = {
+  added: [mcpServer({ name: 'docs', kind: 'remote', url: 'https://docs.example/mcp', headers: ['Authorization'], source: 'app' })],
+  file: [
+    {
+      name: 'sentry',
+      status: 'changed',
+      file: sentry,
+      approved: mcpServer({ name: 'sentry', kind: 'command', command: 'npx', args: ['@sentry/mcp-server'], env: ['SENTRY_TOKEN'], source: 'file' }),
+      approvedFile: { ...sentry, args: ['@sentry/mcp-server'], hash: 'h1' },
+      keepsSecrets: true,
+      overridden: false,
+    },
+    { name: 'local-db', status: 'unusable', file: { name: 'local-db', args: [], env: [], headers: [], reason: 'it has neither a command nor a URL', hash: 'h3' }, keepsSecrets: false, overridden: false },
+  ],
+  global: ['playwright', 'docs', 'tracker'],
+};
+on('GET', '/api/mcp/servers', () => mcpList);
+on('GET', '/api/projects/(\\d+)/mcp/servers', (m): ProjectMcpList => (+m[1] === 1 ? projectMcpList : { added: [], file: [], global: projectMcpList.global }));
+
 // ---------- the Manager ----------
 
 const conversations: Conversation[] = [
@@ -1920,12 +1966,18 @@ const artifacts: Record<string, string> = {
   'shot-card': managerPhone('sideways'),
 };
 
+/** mockTransport with the long word in every answer. */
+const longTransport: Transport = async (method, path, body) =>
+  lengthen(await mockTransport(method, shorten(path), body === undefined || body instanceof FormData ? body : JSON.parse(shorten(JSON.stringify(body)))));
+
 /** Installs the mock transport, event source and artifact URLs. */
 export function installMock(): void {
-  setTransport(mockTransport);
+  const long = new URLSearchParams(location.search).get('mock') === 'long';
+  setTransport(long ? longTransport : mockTransport);
   setArtifactResolver((id) => artifacts[id] ?? shot(id, 0, 'board'));
   let i = 0;
-  setEventSource((onEvent) => {
+  setEventSource((listener) => {
+    const onEvent = (e: ServerEvent) => listener(long && 'data' in e ? ({ ...e, data: lengthen(e.data) } as ServerEvent) : e);
     sinks.add(onEvent);
     const timer = setInterval(() => {
       const run = runs.find((r) => r.id === 910);
