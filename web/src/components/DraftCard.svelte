@@ -5,10 +5,9 @@
   import { LINK_LABEL, STATUS_LABEL, type Project, type TicketDraft } from '../lib/types';
   import Markdown from './Markdown.svelte';
 
-  let { project, draft, oncreate }: { project: Project; draft: TicketDraft; oncreate: (start: boolean) => Promise<void> } = $props();
-
-  /** The button being created with: Create & start (true) or Create (false); null when idle. */
-  let busy = $state<boolean | null>(null);
+  // A waiting draft, expanded in the draft list under its title. creating is the button
+  // it is being created with: Create & start (true) or Create (false); undefined when idle.
+  let { project, draft, creating, oncreate }: { project: Project; draft: TicketDraft; creating?: boolean; oncreate: (start: boolean) => void } = $props();
 
   /** The settings the Manager set that differ from the project's defaults. */
   const settings = $derived(
@@ -23,18 +22,14 @@
   const links = $derived(draft.links ?? []);
   /** Drafts this one depends on that are not tickets yet: they must be created first. */
   const first = $derived(links.filter((l) => l.kind === 'depends_on' && l.draftId));
-
-  async function create(start: boolean) {
-    busy = start;
-    try {
-      await oncreate(start);
-    } finally {
-      busy = null;
-    }
-  }
+  const disabled = $derived(creating !== undefined || first.length > 0);
 </script>
 
 <article class="draft" aria-label="Ticket draft">
+  {#if draft.error}<p class="error">{draft.error}</p>{/if}
+  {#if first.length}
+    <p class="muted small" role="status">Create {first.map((l) => `“${l.title}”`).join(' and ')} first: this ticket depends on it.</p>
+  {/if}
   <div class="idea"><Markdown src={linkTickets(draft.idea, project.id)} /></div>
   {#if settings.length}
     <div class="row wrap meta">
@@ -61,15 +56,9 @@
       {/each}
     </ul>
   {/if}
-  {#if draft.error}<p class="error">{draft.error}</p>{/if}
-  {#if first.length}
-    <p class="muted small" role="status">Create {first.map((l) => `“${l.title}”`).join(' and ')} first: this ticket depends on it.</p>
-  {/if}
   <div class="row wrap actions">
-    <button class="btn" type="button" disabled={busy !== null || first.length > 0} onclick={() => create(false)}>{busy === false ? 'Creating…' : 'Create'}</button>
-    <button class="btn primary" type="button" disabled={busy !== null || first.length > 0} onclick={() => create(true)}
-      >{busy === true ? 'Creating…' : 'Create & start'}</button
-    >
+    <button class="btn" type="button" {disabled} onclick={() => oncreate(false)}>{creating === false ? 'Creating…' : 'Create'}</button>
+    <button class="btn primary" type="button" {disabled} onclick={() => oncreate(true)}>{creating === true ? 'Creating…' : 'Create & start'}</button>
   </div>
 </article>
 

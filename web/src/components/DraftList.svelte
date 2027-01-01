@@ -11,6 +11,8 @@
   let folded = $state(false);
   let expanded = $state<number | null>(null);
   let list = $state<HTMLElement>();
+  /** The drafts being created, by id: with Create & start (true) or Create (false). */
+  let creating = $state<Record<number, boolean>>({});
 
   /** Expands a draft, also when the list is folded away, and moves to its title. */
   export async function open(id: number) {
@@ -26,6 +28,14 @@
   function toggle(id: number) {
     if (expanded === id) expanded = null;
     else void open(id);
+  }
+
+  async function create(d: TicketDraft, start: boolean) {
+    creating[d.id] = start;
+    await oncreate(d, start);
+    delete creating[d.id];
+    // Failed: back up to its error, which a long idea has scrolled away.
+    if (expanded === d.id && !folded) void open(d.id);
   }
 </script>
 
@@ -44,7 +54,7 @@
             {#if d.error && expanded !== d.id}<span class="badge bad">failed</span>{/if}
             <span class={['chevron', { turned: expanded !== d.id }]}><Icon name="chevron" size={16} /></span>
           </button>
-          {#if expanded === d.id}<DraftCard {project} draft={d} oncreate={(start) => oncreate(d, start)} />{/if}
+          {#if expanded === d.id}<DraftCard {project} draft={d} creating={creating[d.id]} oncreate={(start) => void create(d, start)} />{/if}
         </li>
       {/each}
     </ul>

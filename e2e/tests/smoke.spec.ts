@@ -1110,9 +1110,27 @@ test('a Manager draft is created with Create or Create & start', async ({ page, 
   await expect(card.getByRole('button', { name: 'Create & start' })).toHaveClass(/primary/);
   await expect(card.getByRole('button', { name: 'Create', exact: true })).not.toHaveClass(/primary/);
 
+  // A failed create keeps the draft, open at its error even when a long idea had scrolled it away; then it can be tried again.
+  const reason = 'could not create the ticket: no space left';
+  const conversation = `**/api/manager/${conv.id}`;
+  await page.route(`${conversation}/drafts/*/create`, (route) => route.fulfill({ status: 502, json: { error: reason } }));
+  await page.route(conversation, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.drafts[0].error = reason;
+    await route.fulfill({ response: res, json: body });
+  });
+  await card.locator('.idea').evaluate((el) => (el.innerHTML = '<p>A long idea.</p>'.repeat(200)));
+  await list.locator('ul').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await card.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(card.getByText(reason)).toBeInViewport();
+  await expect(card.getByRole('button', { name: 'Create', exact: true })).toBeEnabled();
+  await page.unroute(`${conversation}/drafts/*/create`);
+  await page.unroute(conversation);
+
   // Create files it in Backlog; the list goes and the draft's line links the ticket.
   await card.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(page.locator('.toast')).toHaveText('Ticket created in backlog');
+  await expect(page.locator('.toast').last()).toHaveText('Ticket created in backlog');
   await expect(list).toHaveCount(0);
   const backlogLink = lines.first().getByRole('link', { name: /^#\d+$/ });
   await expect(backlogLink).toBeVisible();
@@ -1980,6 +1998,7 @@ for (const [device, viewport] of [
       expect(box.height).toBeLessThanOrEqual(size.height / 2);
       await inside(create(page), box.y, box.y + box.height);
       await inside(card(page).getByRole('button', { name: 'Create & start' }), box.y, box.y + box.height);
+      await inside(card(page).getByText('GitHub did not answer'), box.y, box.y + box.height);
       await inside(page.getByRole('textbox', { name: 'Message the Manager' }), box.y + box.height, size.height);
       const msgs = page.locator('.msgs');
       await expect.poll(() => msgs.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2); // still at the end
