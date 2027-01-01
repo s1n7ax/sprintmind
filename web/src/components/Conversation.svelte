@@ -4,7 +4,7 @@
   import { app } from '../lib/app.svelte';
   import { DESKTOP_QUERY, sendsOnKey } from '../lib/enterToSend';
   import { clock, errorText } from '../lib/format';
-  import { chatItems, type ChatItem } from '../lib/manager';
+  import { chatItems, isWaiting, type ChatItem } from '../lib/manager';
   import { linkTickets } from '../lib/markdown';
   import { managerPanel, type Shown } from '../lib/managerPanel.svelte';
   import { editText, placeOf, type Choice, type Target } from '../lib/outbox';
@@ -12,7 +12,8 @@
   import type { Conversation, Project, RunEvent, TicketDraft } from '../lib/types';
   import ModelPicker from './ModelPicker.svelte';
   import DeleteConversationsSheet from './DeleteConversationsSheet.svelte';
-  import DraftCard from './DraftCard.svelte';
+  import DraftLine from './DraftLine.svelte';
+  import DraftList from './DraftList.svelte';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
   import OpenTicket, { type OnScreen } from './OpenTicket.svelte';
@@ -57,6 +58,15 @@
     box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
   });
 
+  // The draft list and the message box take their room from the messages,
+  // which stay at the end when they were there.
+  $effect(() => {
+    if (!msgs) return;
+    const sizes = new ResizeObserver(scrollEnd);
+    sizes.observe(msgs);
+    return () => sizes.disconnect();
+  });
+
   // The messages and the text box also show before the server has answered:
   // for a conversation not created yet, and for one with unsent messages.
   const byKey = untrack(() => conversationKey !== undefined);
@@ -65,6 +75,8 @@
   const answering = $derived(conv?.status === 'working');
 
   const items = $derived(chatItems(events, drafts));
+  const waiting = $derived(drafts.filter(isWaiting).sort((a, b) => a.id - b.id));
+  let draftList = $state<DraftList>();
 
   function itemKey(it: ChatItem): string {
     if (it.kind === 'draft') return `d${it.draft.id}`;
@@ -215,7 +227,7 @@
     <div class="msgs" bind:this={msgs} {onscroll} aria-live="polite">
       {#each items as it (itemKey(it))}
         {#if it.kind === 'draft'}
-          <DraftCard {project} draft={it.draft} oncreate={(start) => createDraft(it.draft, start)} />
+          <DraftLine {project} draft={it.draft} {drafts} onopen={(draftId) => void draftList?.open(draftId)} />
         {:else if it.kind === 'tool'}
           <details class="tool">
             <summary><span class="arrow" aria-hidden="true">▸</span><span class="mono">{firstLine(it.call.text)}</span></summary>
@@ -240,6 +252,7 @@
       {#if answering}<div class="working" aria-label="The Manager is answering"><span></span><span></span><span></span></div>{/if}
     </div>
 
+    {#if waiting.length}<DraftList bind:this={draftList} {project} drafts={waiting} oncreate={createDraft} />{/if}
     <div class="about"><OpenTicket {ticket} /></div>
     <form class="send" onsubmit={send}>
       <textarea

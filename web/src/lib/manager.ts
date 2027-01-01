@@ -22,6 +22,17 @@ export function chatItems(events: RunEvent[], drafts: TicketDraft[]): ChatItem[]
   return out;
 }
 
+/** Whether a draft still waits for the user: not a ticket yet, and not redone. */
+export function isWaiting(d: TicketDraft): boolean {
+  return !d.ticketId && !d.replacedBy;
+}
+
+/** The version of a draft that counts: itself, or the newest one the Manager redid it as. */
+export function newestVersion(drafts: TicketDraft[], d: TicketDraft): TicketDraft {
+  const next = d.ticketId ? undefined : drafts.find((x) => x.id === d.replacedBy);
+  return next ? newestVersion(drafts, next) : d;
+}
+
 /** The title of the confirmation that deletes conversations: one by name, or "Delete all" with its count. */
 export function deleteTitle(cs: Pick<Conversation, 'title'>[], all: boolean): string {
   if (!all && cs.length === 1) return `Delete “${cs[0].title}”?`;

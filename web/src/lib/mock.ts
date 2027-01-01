@@ -1636,6 +1636,7 @@ const drafts: TicketDraft[] = [
     idea: 'The Playwright smoke test fails about one run in five on CI: the board sometimes renders before the fake GitHub answers.\n\n- Make the test wait for the board to load\n- Run it 20 times in a row to prove it',
     model: 'sonnet',
     prototypes: false,
+    error: 'could not create the ticket: GitHub did not answer',
     createdAt: ago(12),
   },
   {
@@ -1778,7 +1779,7 @@ on('POST', '/api/manager/(\\d+)/drafts/(\\d+)/create', (m, b) => {
     createdAt: new Date().toISOString(),
   });
   tickets.push(t);
-  d.ticketId = t.id;
+  Object.assign(d, { ticketId: t.id, error: undefined });
   emit({ type: 'board', projectId: t.projectId });
   emit({ type: 'draft', projectId: t.projectId, ticketId: c.id, data: d });
   // Drafts linked to it now link to its ticket.

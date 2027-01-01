@@ -34,9 +34,7 @@
   }
 </script>
 
-<article class={['draft', { replaced: !!draft.replacedBy && !draft.ticketId }]} aria-label="Ticket draft">
-  <p class="kicker">Ticket draft</p>
-  <h2>{draft.title}</h2>
+<article class="draft" aria-label="Ticket draft">
   <div class="idea"><Markdown src={linkTickets(draft.idea, project.id)} /></div>
   {#if settings.length}
     <div class="row wrap meta">
@@ -63,56 +61,29 @@
       {/each}
     </ul>
   {/if}
-  {#if draft.ticketId}
-    <p class="done">Created <a href={href({ name: 'ticket', projectId: project.id, ticketId: draft.ticketId, tab: '' })}>#{draft.ticketId}</a></p>
-  {:else if draft.replacedBy}
-    <p class="muted small">Replaced by a newer draft below; this one can no longer be created.</p>
-  {:else}
-    {#if draft.error}<p class="error">{draft.error}</p>{/if}
-    {#if first.length}
-      <p class="muted small" role="status">Create {first.map((l) => `“${l.title}”`).join(' and ')} first: this ticket depends on it.</p>
-    {/if}
-    <div class="row wrap actions">
-      <button class="btn" type="button" disabled={busy !== null || first.length > 0} onclick={() => create(false)}>{busy === false ? 'Creating…' : 'Create'}</button>
-      <button class="btn primary" type="button" disabled={busy !== null || first.length > 0} onclick={() => create(true)}
-        >{busy === true ? 'Creating…' : 'Create & start'}</button
-      >
-    </div>
+  {#if draft.error}<p class="error">{draft.error}</p>{/if}
+  {#if first.length}
+    <p class="muted small" role="status">Create {first.map((l) => `“${l.title}”`).join(' and ')} first: this ticket depends on it.</p>
   {/if}
+  <div class="row wrap actions">
+    <button class="btn" type="button" disabled={busy !== null || first.length > 0} onclick={() => create(false)}>{busy === false ? 'Creating…' : 'Create'}</button>
+    <button class="btn primary" type="button" disabled={busy !== null || first.length > 0} onclick={() => create(true)}
+      >{busy === true ? 'Creating…' : 'Create & start'}</button
+    >
+  </div>
 </article>
 
 <style>
   .draft {
-    border: 1px solid var(--primary);
-    border-radius: 14px;
-    padding: 10px 12px;
-    background: var(--surface);
+    padding: 0 12px;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
-    min-width: 0;
+    font-size: 0.92rem;
     overflow-wrap: anywhere;
-  }
-  .draft.replaced {
-    border-color: var(--line);
-    opacity: 0.6;
-  }
-  .kicker {
-    margin: 0;
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
-  }
-  h2 {
-    margin: 0;
-    font-size: 1rem;
   }
   .meta {
     gap: 6px;
-  }
-  .done {
-    margin: 0;
-    font-weight: 600;
   }
   .error {
     margin: 0;
@@ -170,8 +141,12 @@
   .badge.bad {
     color: var(--bad);
   }
+  /* In view however long the idea is: it scrolls behind them. */
   .actions {
+    position: sticky;
+    bottom: 0;
     gap: 8px;
-    justify-self: start;
+    padding: 8px 0;
+    background: var(--surface);
   }
 </style>
