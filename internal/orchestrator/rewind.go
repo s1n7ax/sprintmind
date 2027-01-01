@@ -16,7 +16,8 @@ import (
 // resumes explore or design, so does the work made from its old answers: the
 // requirement, the decisions, the prototypes and their preview, and the goal
 // branch's commits. A run working on the ticket is stopped. Rounds can be
-// rewound only until the ticket's first build run starts.
+// rewound only until the ticket's first build run starts. A ticket in the
+// backlog stays there.
 func (o *Orchestrator) RewindRound(ctx context.Context, ticketID int64, n int) (AnswerResult, error) {
 	o.tmu.Lock()
 	rw, err := o.rewindLocked(ctx, ticketID, n)
@@ -39,7 +40,7 @@ func (o *Orchestrator) RewindRound(ctx context.Context, ticketID int64, n int) (
 			o.StopPreview()
 		}
 	}
-	o.withdrawRounds(ctx, t, n, rw.dropped)
+	o.withdrawRounds(ctx, t, rw.dropped, fmt.Sprintf("round %d's answers were changed", n))
 	o.bus.Publish(Message{Type: "board", ProjectID: t.ProjectID})
 	return rw.res, nil
 }
@@ -72,6 +73,10 @@ func (o *Orchestrator) rewindLocked(ctx context.Context, ticketID int64, n int) 
 	if rd.CompletedAt == nil {
 		return rw, invalid("round %d is still open; change its answers there", n)
 	}
+	ar := o.activeFor(ticketID)
+	if t.Status == domain.StatusBacklog && ar == nil && o.isOpening(ticketID) {
+		return rw, fmt.Errorf("%w: it was starting and is being stopped; try again in a moment", ErrBusy)
+	}
 	started, err := o.buildStarted(ctx, t)
 	if err != nil {
 		return rw, err
@@ -95,17 +100,21 @@ func (o *Orchestrator) rewindLocked(ctx context.Context, ticketID int64, n int) 
 	if rw.discard, err = o.dropStageWork(ctx, &t, rd); err != nil {
 		return rw, err
 	}
-	t.Status = domain.StatusNeedsInput
+	if t.Status != domain.StatusBacklog {
+		t.Status, t.StartAt = domain.StatusNeedsInput, nil
+	}
 	t.Stage = askedBy(rd)
 	t.StatusNote = fmt.Sprintf("changing round %d", n)
-	t.StartAt, t.WaitUntil = nil, nil
+	t.WaitUntil = nil
 	t.PlannedWait = nil // its handover note rests on the old answers
 	if err := o.save(ctx, &t); err != nil {
 		return rw, err
 	}
-	if ar := o.activeFor(ticketID); ar != nil {
+	if ar != nil {
 		ar.mu.Lock()
-		rw.live = !ar.settled
+		if rw.live = !ar.settled; rw.live {
+			ar.rewoundTo = n
+		}
 		ar.mu.Unlock()
 	}
 	rw.res = AnswerResult{Round: rd, Ticket: t}
@@ -118,7 +127,7 @@ func (o *Orchestrator) buildStarted(ctx context.Context, t domain.Ticket) (bool,
 	if t.PR != 0 {
 		return true, nil
 	}
-	runs, err := o.st.TicketRuns(ctx, t.ID)
+	runs, err := o.st.RunsSince(ctx, t)
 	if err != nil {
 		return false, err
 	}
@@ -157,33 +166,22 @@ func (o *Orchestrator) dropStageWork(ctx context.Context, t *domain.Ticket, rd d
 }
 
 // settleRewound finishes a run whose ticket was rewound while it worked (or
-// started): the ticket stays in needs_input on its reopened round, and what
-// the run added after the rewind (a round, a requirement) goes too. It
-// reports whether the stage's work must be discarded from the checkout. The
-// caller holds tmu and saves t.
-func (o *Orchestrator) settleRewound(ctx context.Context, t *domain.Ticket) (bool, error) {
-	rd, err := o.firstOpenRound(ctx, t.ID)
-	if err != nil || rd == nil {
-		return false, err
-	}
-	if err := o.st.ReopenRound(ctx, t.ID, rd.N); err != nil {
-		return false, err
-	}
-	return o.dropStageWork(ctx, t, *rd)
-}
-
-// firstOpenRound returns the ticket's earliest open round, if any.
-func (o *Orchestrator) firstOpenRound(ctx context.Context, ticketID int64) (*domain.Round, error) {
-	rds, err := o.st.Rounds(ctx, ticketID)
+// started) to round n: the ticket stays where the user has it, on its
+// reopened round unless they submitted it again already, and what the run
+// added after the rewind (a round, a requirement) goes too. It reports
+// whether the stage's work must be discarded from the checkout. The caller
+// holds tmu and saves t.
+func (o *Orchestrator) settleRewound(ctx context.Context, t *domain.Ticket, n int) (bool, error) {
+	rd, err := o.st.Round(ctx, t.ID, n)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	for i := range rds {
-		if rds[i].CompletedAt == nil {
-			return &rds[i], nil
+	if rd.CompletedAt == nil {
+		if err := o.st.ReopenRound(ctx, t.ID, n); err != nil {
+			return false, err
 		}
 	}
-	return nil, nil
+	return o.dropStageWork(ctx, t, rd)
 }
 
 // discardWork puts the ticket's checkout back where its first run found it:
@@ -257,10 +255,10 @@ func (o *Orchestrator) resetCheckout(ctx context.Context, p domain.Project, t do
 	return nil
 }
 
-// withdrawRounds marks the issue comments of rounds a rewind to round n
-// discarded as withdrawn, so their old answers no longer show. The redone
-// round of that number writes over its comment.
-func (o *Orchestrator) withdrawRounds(ctx context.Context, t domain.Ticket, n int, dropped []domain.Round) {
+// withdrawRounds marks the issue comments of rounds a rewind or a start over
+// discarded as withdrawn, saying why, so their old answers no longer show.
+// The redone round of that number writes over its comment.
+func (o *Orchestrator) withdrawRounds(ctx context.Context, t domain.Ticket, dropped []domain.Round, why string) {
 	if t.Issue == 0 {
 		return
 	}
@@ -277,9 +275,9 @@ func (o *Orchestrator) withdrawRounds(ctx context.Context, t domain.Ticket, n in
 			p = &pr
 		}
 		marker := roundMarker(rd.N)
-		body := fmt.Sprintf("%s\nRound %d was withdrawn: round %d's answers were changed.", marker, rd.N, n)
+		body := fmt.Sprintf("%s\nRound %d was withdrawn: %s.", marker, rd.N, why)
 		if err := o.gh.UpsertComment(ctx, p.Repo, t.Issue, marker, body); err != nil {
-			o.log.Warn("rewind: withdraw round comment", "ticket", t.ID, "round", rd.N, "err", err)
+			o.log.Warn("withdraw round comment", "ticket", t.ID, "round", rd.N, "err", err)
 		}
 	}
 }

@@ -316,6 +316,13 @@ func (o *Orchestrator) freeWorkspace(ctx context.Context, t domain.Ticket) bool 
 	return o.removeWorkspace(ctx, t)
 }
 
+// isOpening reports whether a run of the ticket is inside startRun.
+func (o *Orchestrator) isOpening(ticketID int64) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.opening[ticketID] > 0
+}
+
 // isCleaning reports whether freeWorkspace is deleting the ticket's folders.
 func (o *Orchestrator) isCleaning(ticketID int64) bool {
 	o.mu.Lock()

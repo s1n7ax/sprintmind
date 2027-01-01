@@ -254,10 +254,11 @@ func (o *Orchestrator) issueContent(ctx context.Context, t domain.Ticket) (repo,
 	return p.Repo, issueBody(t, len(ims)), nil
 }
 
-// syncIssue rewrites the ticket's issue body, best effort.
-func (o *Orchestrator) syncIssue(ctx context.Context, t domain.Ticket) {
+// syncIssue rewrites the ticket's issue body. A failure is logged too, for
+// callers that go on without it.
+func (o *Orchestrator) syncIssue(ctx context.Context, t domain.Ticket) error {
 	if t.Issue == 0 {
-		return
+		return nil
 	}
 	repo, body, err := o.issueContent(ctx, t)
 	if err == nil {
@@ -266,4 +267,5 @@ func (o *Orchestrator) syncIssue(ctx context.Context, t domain.Ticket) {
 	if err != nil {
 		o.log.Warn("update issue", "ticket", t.ID, "err", err)
 	}
+	return err
 }

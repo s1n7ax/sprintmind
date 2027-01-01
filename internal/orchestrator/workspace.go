@@ -71,6 +71,30 @@ func branchName(t domain.Ticket) string {
 	return fmt.Sprintf("sm/%d-%s", t.ID, slug)
 }
 
+// freeBranch returns the goal branch of a ticket that has none yet:
+// branchName, or the first of its -2, -3, … that does not exist. An old one
+// is there after a start over: its commits are never built on or replaced
+// (ADR 0027). repo/ has just been fetched.
+func (o *Orchestrator) freeBranch(ctx context.Context, t domain.Ticket) string {
+	base, repo := branchName(t), o.repoDir(t.ProjectID)
+	name := base
+	for n := 2; branchExists(ctx, repo, name); n++ {
+		name = fmt.Sprintf("%s-%d", base, n)
+	}
+	return name
+}
+
+// branchExists reports whether branch is on GitHub, as repo/ last saw it, or
+// was pushed from repo/.
+func branchExists(ctx context.Context, repo, branch string) bool {
+	for _, ref := range []string{"refs/remotes/origin/" + branch, "refs/heads/" + branch} {
+		if gitQuiet(ctx, repo, "rev-parse", "--verify", "--quiet", ref) == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // onDefaultBranch reports whether t's clone starts on the default branch
 // with no goal branch of its own: a job's, or a Manager conversation's.
 func onDefaultBranch(t domain.Ticket) bool {
@@ -108,6 +132,16 @@ func (o *Orchestrator) prepareWorkspace(ctx context.Context, p domain.Project, t
 		return "", err
 	}
 	defer root.Close()
+	if !onDefaultBranch(*t) && t.Branch == "" {
+		// No run has worked on it, or it started over: what is here belongs
+		// to a start that is gone, and must not reach this one.
+		o.removeWorkspace(ctx, *t)
+		for _, d := range []string{"home", "work"} {
+			if _, err := root.Lstat(filepath.Join(d, fmt.Sprint(t.ID))); err == nil {
+				return "", fmt.Errorf("could not delete the ticket's old %s folder", d)
+			}
+		}
+	}
 	// Both are bind-mounted into sandboxes, so they must be real directories:
 	// a symlink would bind its target.
 	for _, d := range []string{"home", "work"} {
@@ -128,7 +162,7 @@ func (o *Orchestrator) prepareWorkspace(ctx context.Context, p domain.Project, t
 		return "", err
 	}
 	if !onDefaultBranch(*t) && t.Branch == "" {
-		t.Branch = branchName(*t)
+		t.Branch = o.freeBranch(ctx, *t)
 	}
 
 	name := filepath.Join("work", fmt.Sprint(t.ID))

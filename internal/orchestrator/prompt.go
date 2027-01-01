@@ -453,7 +453,7 @@ func answerLine(q domain.Question, a domain.Answer) string {
 // resumeReason says why this run repeats a stage ("" for a first run) and,
 // when the run before it failed, what stopped it.
 func (o *Orchestrator) resumeReason(ctx context.Context, t domain.Ticket) (reason, why string) {
-	runs, err := o.st.TicketRuns(ctx, t.ID)
+	runs, err := o.st.RunsSince(ctx, t)
 	if err != nil || len(runs) < 2 {
 		return "", ""
 	}

@@ -270,7 +270,7 @@ var errKeep = errors.New("the ticket stays open")
 // closePassed closes a CI-failure ticket as won't do after its workflow
 // passed again, unless an agent has started it (then the user decides) or
 // it is in Backlog: a ticket with no run gets there only by the user's
-// Reopen or Stop, and the user's choice stands.
+// Reopen or Move to backlog, and the user's choice stands.
 func (o *Orchestrator) closePassed(ctx context.Context, t domain.Ticket, run WorkflowRun) error {
 	reason := "the workflow passed again: " + run.URL
 	_, err := o.wontDo(ctx, t.ID, reason, func(c *domain.Ticket) error {

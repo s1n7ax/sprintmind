@@ -170,21 +170,6 @@ func (o *Orchestrator) ContinueNow(ctx context.Context, id int64) (domain.Ticket
 	return t, err
 }
 
-// stopPlannedWait moves a ticket in a planned wait to the backlog, with its
-// handover note; ErrNotActive when it is in none.
-func (o *Orchestrator) stopPlannedWait(ctx context.Context, id int64) error {
-	_, err := o.update(ctx, id, func(t *domain.Ticket) error {
-		if !t.InPlannedWait {
-			return ErrNotActive
-		}
-		t.Status = domain.StatusBacklog
-		t.StatusNote = "stopped"
-		t.WaitUntil = nil
-		return nil
-	})
-	return err
-}
-
 // recoverPlannedWait gives the ticket of a run that died with the process
 // the planned wait the run had asked for; done is false when it had not.
 func (o *Orchestrator) recoverPlannedWait(ctx context.Context, run domain.Run) (done bool, err error) {

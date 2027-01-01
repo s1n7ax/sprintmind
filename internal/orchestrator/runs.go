@@ -92,6 +92,15 @@ type activeRun struct {
 	// is already on its way to CI, and settle leaves it there.
 	reverify bool
 
+	// parked is set, under tmu, when the user moved the ticket to the
+	// backlog during the run, and startOver when they had it start over:
+	// settle leaves the ticket where they have it.
+	parked, startOver bool
+
+	// rewoundTo is the round the user reopened during the run (RewindRound),
+	// 0 for none. Set under tmu.
+	rewoundTo int
+
 	// settled is set, under tmu, once settle has decided the ticket's next
 	// state: a rewind after that finds no run to stop.
 	settled bool
@@ -107,6 +116,14 @@ func (ar *activeRun) markReverify() {
 	ar.mu.Lock()
 	ar.reverify = true
 	ar.mu.Unlock()
+}
+
+// movedToBacklog reports whether the user moved the run's ticket to the
+// backlog during the run, and whether they had it start over.
+func (ar *activeRun) movedToBacklog() (parked, startOver bool) {
+	ar.mu.Lock()
+	defer ar.mu.Unlock()
+	return ar.parked, ar.startOver
 }
 
 // usesBrowser reports whether a stage may drive a browser (and so takes the
@@ -135,6 +152,7 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask userMe
 		o.mu.Unlock()
 		return false, nil // its folders are being deleted; start on a later pass
 	}
+	fresh := t.FreshAfterRun
 	o.launching[t.ProjectID]++
 	o.opening[t.ID]++
 	o.preparing[t.ID] = true
@@ -152,8 +170,20 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask userMe
 		if !started && !isConversation(t) {
 			// Closed as won't do while it was starting, and it did not
 			// start: nothing else deletes its folders until the cleanup.
-			if cur, err := o.st.Ticket(ctx, t.ID); err == nil && cur.WontDo() {
+			cur, err := o.st.Ticket(ctx, t.ID)
+			switch {
+			case err != nil:
+			case cur.WontDo():
 				o.freeWorkspace(ctx, cur)
+			case cur.FreshAfterRun != fresh:
+				// It started over meanwhile: the failed start's folders and
+				// its run record belong to the work that is gone.
+				o.tmu.Lock()
+				if cur, err = o.st.Ticket(ctx, t.ID); err == nil {
+					o.clearStartedOver(ctx, &cur)
+				}
+				o.tmu.Unlock()
+				o.dropFolders(ctx, cur)
 			}
 		}
 	}()
@@ -165,6 +195,9 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask userMe
 	o.tmu.Unlock()
 	if err != nil {
 		return false, err
+	}
+	if !isConversation(t) && (row.Status == domain.StatusBacklog || row.FreshAfterRun != fresh) {
+		return false, nil // moved to the backlog since the scheduler read it
 	}
 	t.Title, t.Idea = row.Title, row.Idea
 	p, err := o.st.Project(ctx, t.ProjectID)
@@ -309,11 +342,30 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask userMe
 	_ = o.st.UpdateRun(ctx, ar.run)
 	// The agent is already running and may have saved the ticket through a
 	// tool call, so update the current row rather than our copy. A ticket
-	// closed as won't do, rewound to a round (RewindRound), or found merged
-	// by the cleanup while the run was starting stays where that put it,
-	// and the run is stopped.
+	// closed as won't do, rewound to a round (RewindRound), moved to the
+	// backlog (MoveToBacklog), or found merged by the cleanup while the run
+	// was starting stays where that put it, and the run is stopped.
 	cur, err := o.update(ctx, t.ID, func(c *domain.Ticket) error {
-		if c.WontDo() || (c.Kind == domain.KindTicket && (c.Status == domain.StatusNeedsInput || c.Status == domain.StatusDone)) {
+		if c.WontDo() || (c.Kind == domain.KindTicket && c.Status == domain.StatusDone) {
+			return errUnchanged
+		}
+		if !isConversation(*c) && (c.Status == domain.StatusBacklog || c.FreshAfterRun != fresh) {
+			ar.mu.Lock()
+			ar.parked = true
+			ar.startOver = ar.startOver || c.FreshAfterRun != fresh
+			ar.mu.Unlock()
+			return errUnchanged
+		}
+		if c.Kind == domain.KindTicket && c.Status == domain.StatusNeedsInput {
+			rd, err := o.OpenRound(ctx, c.ID)
+			if err != nil {
+				return err
+			}
+			if rd != nil {
+				ar.mu.Lock()
+				ar.rewoundTo = rd.N
+				ar.mu.Unlock()
+			}
 			return errUnchanged
 		}
 		if c.Kind == domain.KindTicket && c.Stage != t.Stage {
@@ -522,7 +574,8 @@ func (o *Orchestrator) agentCredentials(ctx context.Context, t domain.Ticket, ki
 			if isConversation(t) {
 				return c, false, errors.New(reason)
 			}
-			return c, false, o.askSpendCap(ctx, t, reason)
+			_, err := o.askSpendCap(ctx, t, reason, func(cur domain.Ticket) bool { return movedOn(cur, t) })
+			return c, false, err
 		}
 		c.env["OPENROUTER_API_KEY"] = key
 	}
@@ -541,11 +594,18 @@ func (o *Orchestrator) waitForAccount(ctx context.Context, t domain.Ticket, kind
 		return domain.Account{}, false, fmt.Errorf("every %s account is at its usage limit", kind.Label())
 	}
 	if acc == nil {
-		_, err := o.mutate(ctx, t.ID, func(c *domain.Ticket) {
+		_, err := o.update(ctx, t.ID, func(c *domain.Ticket) error {
+			if movedOn(*c, t) {
+				return errUnchanged
+			}
 			c.Status = domain.StatusWaiting
 			c.WaitUntil = &wait
 			c.StatusNote = fmt.Sprintf("all %s accounts are at their usage limit", kind.Label())
+			return nil
 		})
+		if errors.Is(err, errUnchanged) {
+			err = nil
+		}
 		return domain.Account{}, false, err
 	}
 	return *acc, true, nil
@@ -924,6 +984,14 @@ func (o *Orchestrator) watch(ctx context.Context, ar *activeRun) {
 		ar.followUp()
 	}
 	if t, err := o.st.Ticket(ctx, ar.ticket.ID); err == nil {
+		parked, startOver := ar.movedToBacklog()
+		if startOver {
+			o.dropFolders(ctx, t)
+		}
+		if parked {
+			// Only now can its title and idea be edited again.
+			o.publishTicket(&t)
+		}
 		// Every job firing gets a fresh clone: drop it once the job ended.
 		// A ticket closed as won't do during the run loses its folders now
 		// that the run no longer writes there.
@@ -1067,12 +1135,12 @@ func (ar *activeRun) pauseTimeout(pause bool) {
 	ar.timeout.Reset(ar.left)
 }
 
-// Stop ends a ticket's run, or its planned wait; the ticket returns to the
-// backlog.
+// Stop ends a ticket's run. An action that stops one moves the ticket first,
+// and it stays there; otherwise it returns to the backlog.
 func (o *Orchestrator) Stop(ctx context.Context, ticketID int64) error {
 	ar := o.activeFor(ticketID)
 	if ar == nil {
-		return o.stopPlannedWait(ctx, ticketID)
+		return ErrNotActive
 	}
 	ar.mu.Lock()
 	ar.stopRequested = true

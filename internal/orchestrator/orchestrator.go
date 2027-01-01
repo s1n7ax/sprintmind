@@ -399,7 +399,9 @@ func (o *Orchestrator) releaseTimers(ctx context.Context) error {
 			case t.Status == domain.StatusBacklog && t.StartAt != nil && !t.StartAt.After(now):
 				t.StartAt = nil
 				t.NoProgressRuns = 0
-				queueStart(t)
+				if err := o.startNext(ctx, t); err != nil {
+					return err
+				}
 				if t.Status == domain.StatusReady {
 					t.StatusNote = "started on schedule"
 				}
@@ -503,7 +505,7 @@ func (o *Orchestrator) startReady(ctx context.Context) error {
 			o.log.Error("start run", "ticket", t.ID, "err", err)
 			msg := err.Error()
 			cur, uerr := o.update(ctx, t.ID, func(c *domain.Ticket) error {
-				if c.Status != t.Status {
+				if movedOn(*c, t) {
 					return errUnchanged // the user moved it meanwhile
 				}
 				c.Status = domain.StatusFailed
@@ -600,13 +602,18 @@ func (o *Orchestrator) save(ctx context.Context, t *domain.Ticket) error {
 	if err := o.st.UpdateTicket(ctx, t); err != nil {
 		return err
 	}
+	o.publishTicket(t)
+	return nil
+}
+
+// publishTicket tells the UI about a saved ticket.
+func (o *Orchestrator) publishTicket(t *domain.Ticket) {
 	t.Wait = o.WaitFor(*t)
 	typ := "ticket"
 	if isConversation(*t) {
 		typ = "conversation"
 	}
 	o.bus.Publish(Message{Type: typ, ProjectID: t.ProjectID, TicketID: t.ID, Data: t})
-	return nil
 }
 
 // mutate applies f to the ticket's current row and saves it, so concurrent

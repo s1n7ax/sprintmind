@@ -244,7 +244,7 @@ func (o *Orchestrator) ToolSubmitRequirement(ctx context.Context, runID int64, m
 	if strings.TrimSpace(markdown) == "" {
 		return invalid("the requirement is empty")
 	}
-	t, err := o.mutate(ctx, ar.ticket.ID, func(t *domain.Ticket) {
+	t, err := o.updateByRun(ctx, ar, func(t *domain.Ticket) {
 		t.Requirement = markdown
 		// A CI-failure ticket keeps its workflow's name as its title.
 		if title := requirementTitle(markdown); title != "" && !t.FromCIWatch() {
@@ -257,8 +257,20 @@ func (o *Orchestrator) ToolSubmitRequirement(ctx context.Context, runID int64, m
 	ar.mu.Lock()
 	ar.requirement = true
 	ar.mu.Unlock()
-	o.syncIssue(ctx, t)
+	_ = o.syncIssue(ctx, t) // logged; the next change writes it again
 	return nil
+}
+
+// updateByRun is mutate for a tool call of run ar: it refuses once the
+// user's start over has thrown the run's work away.
+func (o *Orchestrator) updateByRun(ctx context.Context, ar *activeRun, f func(*domain.Ticket)) (domain.Ticket, error) {
+	return o.update(ctx, ar.ticket.ID, func(t *domain.Ticket) error {
+		if _, startedOver := ar.movedToBacklog(); startedOver {
+			return ErrUnknownRun
+		}
+		f(t)
+		return nil
+	})
 }
 
 func requirementTitle(md string) string {
@@ -280,7 +292,7 @@ func (o *Orchestrator) ToolSubmitDecisions(ctx context.Context, runID int64, mar
 	if err != nil {
 		return err
 	}
-	_, err = o.mutate(ctx, ar.ticket.ID, func(t *domain.Ticket) { t.Decisions = markdown })
+	_, err = o.updateByRun(ctx, ar, func(t *domain.Ticket) { t.Decisions = markdown })
 	return err
 }
 
@@ -593,10 +605,8 @@ func (o *Orchestrator) claimJobBranch(ctx context.Context, ar *activeRun, branch
 		return err
 	}
 	repo := o.repoDir(ar.project.ID)
-	for _, ref := range []string{"refs/remotes/origin/" + branch, "refs/heads/" + branch} {
-		if gitQuiet(ctx, repo, "rev-parse", "--verify", "--quiet", ref) == nil {
-			return invalid("refusing to push %q: the branch exists already; a job pushes only a new branch of its own", branch)
-		}
+	if branchExists(ctx, repo, branch) {
+		return invalid("refusing to push %q: the branch exists already; a job pushes only a new branch of its own", branch)
 	}
 	ts, err := o.st.ProjectTickets(ctx, ar.project.ID)
 	if err != nil {

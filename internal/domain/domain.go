@@ -244,6 +244,10 @@ type Ticket struct {
 	// QueuedAt is when the ticket entered Ready; nil outside Ready. The
 	// store sets it, and the start queue is ordered by it.
 	QueuedAt *time.Time `json:"queuedAt,omitempty"`
+	// FreshAfterRun is the ticket's last run before its latest Start over,
+	// 0 when it never started over: that run and the ones before it stay in
+	// the log but say nothing about the ticket any more. The store sets it.
+	FreshAfterRun int64 `json:"freshAfterRun,omitempty"`
 	// Wait is why a ticket in Ready has not started; never stored, the
 	// scheduler works it out on every pass.
 	Wait      *WaitReason `json:"wait,omitempty"`

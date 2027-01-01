@@ -139,7 +139,7 @@ func (o *Orchestrator) resumeSession(ctx context.Context, ar *activeRun, home *o
 	if ar.run.Agent != domain.AgentClaude || ar.ticket.Stage == domain.StageCheck {
 		return ""
 	}
-	runs, err := o.st.TicketRuns(ctx, ar.ticket.ID)
+	runs, err := o.st.RunsSince(ctx, ar.ticket)
 	if err != nil {
 		return ""
 	}

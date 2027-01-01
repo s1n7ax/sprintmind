@@ -95,12 +95,7 @@ func (o *Orchestrator) closeOnGitHub(ctx context.Context, t domain.Ticket, reaso
 		return false, false, []string{"could not close anything on GitHub: " + err.Error()}
 	}
 	if t.PR != 0 {
-		pr, err := o.gh.Pull(ctx, p.Repo, t.PR)
-		if err == nil && pr.State == "open" && !pr.Merged {
-			err = o.gh.SetPullState(ctx, p.Repo, t.PR, "closed")
-			closedPR = err == nil
-		}
-		if err != nil {
+		if _, closedPR, err = o.closePull(ctx, p.Repo, t.PR); err != nil {
 			o.log.Warn("won't do: close PR", "ticket", t.ID, "pr", t.PR, "err", err)
 			problems = append(problems, fmt.Sprintf("could not close PR #%d: %v", t.PR, err))
 		}
