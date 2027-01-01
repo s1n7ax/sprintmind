@@ -28,7 +28,7 @@ function lengthenLine(line: string, i: number, lines: string[]): string {
 }
 
 /** The value with the long word in every line of every text in it. */
-export function lengthen<T>(value: T, key = ''): T {
+export function lengthen<T>(value: T): T {
   const walk = (v: unknown, k: string): unknown => {
     if (MACHINE.has(k)) return v;
     if (typeof v === 'string') return MACHINE_VALUE.test(v) || isArtifactId(k, v) ? v : v.split('\n').map(lengthenLine).join('\n');
@@ -36,7 +36,7 @@ export function lengthen<T>(value: T, key = ''): T {
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([name, x]) => [name, walk(x, name)]));
     return v;
   };
-  return walk(value, key) as T;
+  return walk(value, '') as T;
 }
 
 /** Undoes lengthen in what the app sends back (a path, a JSON body), so the mock finds what it names. */
