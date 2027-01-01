@@ -448,6 +448,7 @@
     text-align: left;
   }
   th {
+    white-space: nowrap; /* a long skill name does not split the headings */
     font-weight: 500;
     color: var(--muted);
     font-size: 0.8rem;
