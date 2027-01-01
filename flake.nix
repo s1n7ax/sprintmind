@@ -35,7 +35,7 @@
       # and the pinned nixpkgs only ships Go 1.27.3. Remove this override, and
       # use pkgs.go and pkgs.buildGoModule again, once nixpkgs' go_1_27 is
       # 1.27.5 or newer. Used by the dev shell and the sprintmind package
-      # (so also by the go check and the droplet).
+      # (so also by the go check and the Sprintmind VM).
       goFor =
         pkgs:
         pkgs.go_1_27.overrideAttrs (
@@ -75,8 +75,6 @@
           container = containerFor pkgs (self.rev or self.dirtyRev or "");
         }
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-          # DigitalOcean custom image (qcow2.gz) of the example droplet host.
-          do-image = self.nixosConfigurations.droplet.config.system.build.digitalOceanImage;
           # What a homelab host makes the disk of its Sprintmind VM from.
           vm-image = self.nixosConfigurations.vm.config.system.build.vmImage;
         }
@@ -105,7 +103,6 @@
             }
           )
           {
-            droplet = ./nix/hosts/droplet.nix;
             # The Sprintmind VM on a homelab host.
             vm = ./nix/hosts/vm.nix;
           };

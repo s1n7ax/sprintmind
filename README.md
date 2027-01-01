@@ -47,9 +47,11 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
   - The app's own MCP server holds the GitHub tokens, so agents never do ([ADR 0002](docs/adr/0002-agents-hold-no-github-credential.md)).
 - **Isolation:** one bubblewrap sandbox per run ([ADR 0003](docs/adr/0003-bubblewrap-per-run.md)).
 - **Push notifications:** choose which events notify you.
-- **Never exposed publicly:** a cloud server is reached over Tailscale only ([ADR 0006](docs/adr/0006-tailscale-only.md)), and one on your own computer only from there, or from your local network when you allow it ([ADR 0022](docs/adr/0022-a-local-server-is-reached-on-its-own-computer-not-over-tailscale.md)).
+- **Never exposed publicly:** on a homelab, the app is reached over Tailscale only ([ADR 0006](docs/adr/0006-tailscale-only.md)), and on your own computer only from that computer, or from your local network when you allow it ([ADR 0022](docs/adr/0022-a-local-server-is-reached-on-its-own-computer-not-over-tailscale.md)).
 
 ## Run it
+
+There are two ways. Both [update themselves](docs/updates.md) between agent runs, and go back when a new version does not work.
 
 **On your own computer**, with Docker:
 
@@ -59,8 +61,6 @@ docker compose up -d
 ```
 
 See [docs/self-host.md](docs/self-host.md).
-
-**On a server in the cloud:** NixOS on a 2 GB DigitalOcean droplet, from a prebuilt image, with idle-safe auto-deploy and rollback. See [docs/deploy.md](docs/deploy.md).
 
 **On a NixOS homelab:** in a virtual machine of its own, which reaches the internet and nothing in your home. See [docs/homelab.md](docs/homelab.md).
 
@@ -73,7 +73,14 @@ go test ./...
 go run ./cmd/sprintmind serve --config dev.json
 ```
 
-Read these too:
+### Updating hashes after dependency changes
+
+`nix/package.nix` holds `vendorHash` (Go modules) and `npmDepsHash`
+(`web/package-lock.json`). After changing dependencies, set the hash to
+`lib.fakeHash`, run `nix build .#sprintmind 2>&1 | grep got:` and paste the
+`got:` value back.
+
+### Read more
 
 - [docs/architecture.md](docs/architecture.md): how the pieces fit.
 - [GLOSSARY.md](GLOSSARY.md): the project's terms.
