@@ -190,6 +190,10 @@ _Avoid_: current ticket, active ticket, context
 A ticket the Manager proposed in a conversation, a title, an idea and its links (to tickets of the project or to other drafts of the conversation), that becomes a ticket only when the user taps Create (to Backlog) or Create & start (to Ready), together with its links; it cannot be edited, only redone by the Manager.
 _Avoid_: suggestion, proposal, pending ticket
 
+**Draft list**:
+The open conversation's ticket drafts that still wait for the user, neither created as a ticket nor redone, pinned above the message box in the Manager panel.
+_Avoid_: drafts sidebar, drafts tab, draft queue
+
 **Conversation**:
 One kept thread of messages between the user and a project's Manager, which the user can reopen and continue.
 _Avoid_: chat, thread, session
