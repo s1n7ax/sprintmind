@@ -1,8 +1,9 @@
+import { currentRuns } from './backlog';
 import type { Round, TicketDetail } from './types';
 
 /** Reports whether the ticket's build has started (a build run in any state, or a PR): its rounds are then fixed. */
 export function buildStarted(d: TicketDetail): boolean {
-  return !!d.ticket.pr || d.runs.some((run) => run.stage === 'build');
+  return !!d.ticket.pr || currentRuns(d).some((run) => run.stage === 'build');
 }
 
 /** Reports whether a submitted round can still be rewound to, so its answers can change. */

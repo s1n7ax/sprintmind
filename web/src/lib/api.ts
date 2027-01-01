@@ -172,7 +172,8 @@ export const api = {
   start: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/start`),
   pause: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/pause`),
   resume: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/resume`),
-  stop: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/stop`),
+  /** Puts a ticket back in the backlog, stopping its run; startOver throws its work away. */
+  moveToBacklog: (id: number, startOver: boolean) => call<Ticket>('POST', `/api/tickets/${id}/backlog`, { startOver }),
   /** Ends a planned wait before its time. */
   continueNow: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/continue`),
   retry: (id: number) => call<Ticket>('POST', `/api/tickets/${id}/retry`),

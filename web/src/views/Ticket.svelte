@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import BacklogButton from '../components/BacklogButton.svelte';
   import ModelPicker from '../components/ModelPicker.svelte';
   import CiBadge from '../components/CiBadge.svelte';
   import Icon from '../components/Icon.svelte';
@@ -74,7 +75,7 @@
   onMount(() =>
     subscribe((ev) => {
       if (ev.type === 'ticket' && ev.ticketId === ticketId && detail) {
-        const changed = ev.data.status !== detail.ticket.status || ev.data.stage !== detail.ticket.stage || ev.data.pr !== detail.ticket.pr;
+        const changed = ev.data.status !== detail.ticket.status || ev.data.stage !== detail.ticket.stage || ev.data.pr !== detail.ticket.pr || ev.data.freshAfterRun !== detail.ticket.freshAfterRun;
         detail.ticket = ev.data;
         if (changed) load();
       }
@@ -242,7 +243,7 @@
     }
   }
 
-  function changesSent(res: Ticket) {
+  function changed(res: Ticket) {
     if (!detail) return;
     detail.ticket = res;
     load();
@@ -260,7 +261,7 @@
   function start() {
     if (!t || !detail) return;
     if (!confirmStart(app.state, t.agent, t.model, detail.images.length)) return;
-    act(() => api.start(ticketId), 'Started');
+    act(() => api.start(ticketId), openRound ? 'Answer the open questions to go on' : 'Started');
   }
 
   function openSchedule() {
@@ -321,7 +322,7 @@
 
 {#snippet requestChanges()}
   {#if reviewing && detail}
-    <RequestChangesButton ticket={detail.ticket} images={detail.images.length} onsent={changesSent} />
+    <RequestChangesButton ticket={detail.ticket} images={detail.images.length} onsent={changed} />
   {/if}
 {/snippet}
 
@@ -406,9 +407,7 @@
         {#if t.inPlannedWait}
           <button class="btn primary" type="button" disabled={busy} onclick={() => act(() => api.continueNow(ticketId), 'Continuing')}><Icon name="play" size={16} /> Continue now</button>
         {/if}
-        {#if live || ['ready', 'working', 'waiting'].includes(t.status)}
-          <button class="btn danger" type="button" disabled={busy} onclick={() => act(() => api.stop(ticketId), 'Stopped')}><Icon name="stop" size={16} /> Stop</button>
-        {/if}
+        <BacklogButton {detail} disabled={busy} onmoved={changed} />
         {#if ['backlog', 'done', 'failed'].includes(t.status)}
           <button class="btn ghost danger" type="button" disabled={busy} onclick={remove}>Delete</button>
         {/if}
@@ -537,7 +536,7 @@
   </Sheet>
 
   <Sheet bind:open={editing} title="Edit title and idea">
-    <p class="small muted">You can change these until the first run starts. The GitHub issue is updated too.</p>
+    <p class="small muted">You can change these until the ticket's first run starts, and again after Start over. The GitHub issue is updated too.</p>
     <label class="field">Title <input type="text" bind:value={editTitle} placeholder="Left empty, it is taken from the idea's first line" /></label>
     <div class="field">
       Idea

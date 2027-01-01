@@ -823,9 +823,9 @@ function addMockLink(id: number, to: number, kind: string) {
   links.push({ id: nextLink++, from, to: dep, kind: 'depends_on' });
 }
 
-/** Whether a ticket's title and idea can be edited: no run of it ever started. */
+/** Whether a ticket's title and idea can be edited: no run has started since it was created or started over. */
 function editable(t: Ticket) {
-  return t.kind === 'ticket' && !runs.some((r) => r.ticketId === t.id && (r.startedAt || r.status !== 'failed'));
+  return t.kind === 'ticket' && !runs.some((r) => r.ticketId === t.id && r.id > (t.freshAfterRun ?? 0) && (r.startedAt || r.status !== 'failed'));
 }
 
 function detail(id: number) {
@@ -1071,6 +1071,12 @@ function unpause(run: Run) {
   delete run.pausedAt;
 }
 
+function stopRun(run: Run) {
+  run.status = 'stopped';
+  run.finishedAt = new Date().toISOString();
+  unpause(run);
+}
+
 /** Ends a planned wait; the handover note stays for the next run. */
 function endPlannedWait(t: Ticket) {
   if (!t.inPlannedWait) return;
@@ -1078,12 +1084,13 @@ function endPlannedWait(t: Ticket) {
   delete t.waitUntil;
 }
 
-on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|continue|retry|reverify)', (m) => {
+on('POST', '/api/tickets/(\\d+)/(start|pause|resume|continue|retry|reverify)', (m) => {
   const t = find(tickets, (x) => x.id === +m[1], 'ticket');
   const run = activeRun(t.id);
   switch (m[2]) {
     case 'start':
-      t.status = 'ready';
+      t.status = rounds.some((r) => r.ticketId === t.id && !r.completedAt) ? 'needs_input' : 'ready';
+      delete t.statusNote;
       delete t.startAt;
       break;
     case 'pause':
@@ -1100,16 +1107,6 @@ on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|continue|retry|reverify
       delete t.statusNote;
       emit({ type: 'run', projectId: t.projectId, ticketId: t.id, data: { ...run } });
       break;
-    case 'stop':
-      if (run) {
-        run.status = 'stopped';
-        run.finishedAt = new Date().toISOString();
-        unpause(run);
-      }
-      t.status = 'backlog';
-      t.statusNote = 'Stopped by you.';
-      endPlannedWait(t);
-      break;
     case 'continue':
       if (!t.inPlannedWait) throw new ApiError(400, 'only a ticket in a planned wait can be continued now');
       t.status = 'ready';
@@ -1122,17 +1119,39 @@ on('POST', '/api/tickets/(\\d+)/(start|pause|resume|stop|continue|retry|reverify
       delete t.statusNote;
       break;
     case 'reverify':
-      if (run) {
-        run.status = 'stopped';
-        run.finishedAt = new Date().toISOString();
-        unpause(run);
-      }
+      if (run) stopRun(run);
       t.stage = 'ci';
       t.status = 'waiting';
       t.statusNote = 're-verify: waiting for CI';
       break;
   }
   touch(t);
+  return t;
+});
+on('POST', '/api/tickets/(\\d+)/backlog', (m, b: { startOver?: boolean }) => {
+  const t = find(tickets, (x) => x.id === +m[1], 'ticket');
+  if (t.status === 'done') throw new ApiError(400, 'invalid request: ticket is done; only a ticket that is not done can be moved to the backlog');
+  if (t.status === 'backlog' && !b.startOver) throw new ApiError(400, 'invalid request: the ticket is already in the backlog');
+  if (b.startOver && t.kind === 'job') throw new ApiError(400, 'invalid request: a job cannot start over: it has only its prompt');
+  if (b.startOver && editable(t)) throw new ApiError(400, 'invalid request: no run has started on this ticket, so there is nothing to start over');
+  const run = activeRun(t.id);
+  if (run) stopRun(run);
+  t.status = 'backlog';
+  t.statusNote = b.startOver ? 'started over' : 'moved to backlog';
+  endPlannedWait(t);
+  delete t.waitUntil;
+  if (b.startOver) {
+    const pr = pulls.find((p) => p.number === t.pr);
+    if (pr) pr.state = 'closed';
+    for (let i = rounds.length - 1; i >= 0; i--) if (rounds[i].ticketId === t.id) rounds.splice(i, 1);
+    for (const made of [proofs, prototypes, changeRequests]) delete made[t.id];
+    for (const k of ['pr', 'branch', 'verifiedSha', 'requirement', 'decisions', 'plannedWait'] as const) delete t[k];
+    t.stage = t.origin === 'ci_watch' ? 'design' : 'explore';
+    t.fixRounds = 0;
+    t.freshAfterRun = Math.max(0, ...runs.filter((r) => r.ticketId === t.id).map((r) => r.id));
+  }
+  touch(t);
+  emit({ type: 'board', projectId: t.projectId });
   return t;
 });
 on('POST', '/api/tickets/(\\d+)/wont-do', (m, b: { reason?: string }) => {
@@ -1204,7 +1223,7 @@ on('POST', '/api/tickets/(\\d+)/rounds/(\\d+)/submit', (m) => {
   if (r.completedAt) throw new ApiError(400, `invalid request: round ${r.n} is already complete`);
   if (!progress(r.tree, r.answers).complete) throw new ApiError(400, `invalid request: round ${r.n} has unanswered questions`);
   r.completedAt = new Date().toISOString();
-  t.status = 'ready';
+  if (t.status !== 'backlog') t.status = 'ready';
   t.stage = r.stage;
   touch(t);
   return { round: r, completed: true, ticket: t };
@@ -1212,7 +1231,7 @@ on('POST', '/api/tickets/(\\d+)/rounds/(\\d+)/submit', (m) => {
 on('POST', '/api/tickets/(\\d+)/rounds/(\\d+)/rewind', (m) => {
   const t = find(tickets, (x) => x.id === +m[1], 'ticket');
   if (t.wontDoAt) throw new ApiError(400, "invalid request: the ticket is closed as won't do; reopen it first");
-  if (runs.some((r) => r.ticketId === t.id && r.stage === 'build')) throw new ApiError(400, 'invalid request: building has started; rounds can no longer be changed');
+  if (runs.some((r) => r.ticketId === t.id && r.id > (t.freshAfterRun ?? 0) && r.stage === 'build')) throw new ApiError(400, 'invalid request: building has started; rounds can no longer be changed');
   const r = find(rounds, (x) => x.ticketId === t.id && x.n === +m[2], 'round');
   if (r.purpose === 'spend_cap') throw new ApiError(400, 'invalid request: a spend-cap round cannot be changed');
   if (!r.completedAt) throw new ApiError(400, `invalid request: round ${r.n} is still open`);
@@ -1225,7 +1244,7 @@ on('POST', '/api/tickets/(\\d+)/rounds/(\\d+)/rewind', (m) => {
     delete t.decisions;
     delete prototypes[t.id];
   }
-  t.status = 'needs_input';
+  if (t.status !== 'backlog') t.status = 'needs_input';
   // The stage that asked the round, as the server does.
   t.stage = r.purpose === 'requirement' ? 'explore' : r.purpose === 'design' ? 'design' : r.stage;
   t.statusNote = `changing round ${r.n}`;
