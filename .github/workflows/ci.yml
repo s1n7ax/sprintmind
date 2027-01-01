@@ -68,8 +68,8 @@ jobs:
       - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
       - name: nix flake check (package, VM test, go, nixfmt)
         run: nix flake check -L
-      - name: DigitalOcean image evaluates
-        run: nix eval --raw .#packages.x86_64-linux.do-image.drvPath
+      - name: Homelab VM image evaluates
+        run: nix eval --raw .#packages.x86_64-linux.vm-image.drvPath
       - name: actionlint
         run: nix develop -c actionlint
 

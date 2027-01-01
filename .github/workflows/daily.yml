@@ -53,11 +53,11 @@ jobs:
         with:
           determinate: false
       - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
-      - name: vulnix on the droplet system closure (derivations, no build)
+      - name: vulnix on the VM system closure (derivations, no build)
         run: |
-          drv=$(nix eval --raw .#nixosConfigurations.droplet.config.system.build.toplevel.drvPath)
+          drv=$(nix eval --raw .#nixosConfigurations.vm.config.system.build.toplevel.drvPath)
           {
-            echo '## vulnix: droplet closure'
+            echo '## vulnix: VM closure'
             echo '```'
             nix run nixpkgs#vulnix -- "$drv" || true
             echo '```'
