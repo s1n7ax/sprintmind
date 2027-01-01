@@ -53,16 +53,22 @@ def run(timeout, command):
         console.settimeout(1)
         # Nobody reads the console while the VM is starting.
         while time.monotonic() < end:
-            console.sendall(f"\r echo {a}''{b}-ready\r".encode())
+            try:
+                console.sendall(f"\r echo {a}''{b}-ready\r".encode())
+            except TimeoutError:
+                pass  # Enough unread lines are waiting already.
             if read_until(console, f"{a}{b}-ready", min(end, time.monotonic() + 10)):
                 break
         else:
             sys.exit("the VM's console does not answer")
+        # The shell may still have all those lines to read before this one.
+        console.settimeout(max(1, end - time.monotonic()))
         script = base64.b64encode(command.encode()).decode()
         console.sendall(
             f" echo {a}''{b}-begin; echo {script} | base64 -d | bash 2>&1;"
             f" rc=$?; echo; echo {a}''{b}-end-$rc\r".encode()
         )
+        console.settimeout(1)
         return read_until(console, f"{a}{b}-begin\n(.*)\n{a}{b}-end-([0-9]+)\n", end)
 
 
