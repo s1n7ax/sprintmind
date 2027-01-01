@@ -150,7 +150,8 @@ body {
   font-family: var(--font);
   font-size: 0.9375rem; /* 15px on desktop, ~17px on phones */
   line-height: 1.45;
-  overflow-wrap: break-word; /* a long unbroken word (title, path) wraps instead of widening the page */
+  /* A long unbroken word (title, path) wraps instead of widening the page. Not break-word: with it the word still sets the minimum width of grid tracks and flex items. */
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
   overscroll-behavior-y: none;
 }
@@ -163,7 +164,6 @@ h4 {
   line-height: 1.2;
   font-weight: 600;
   letter-spacing: -0.01em;
-  overflow-wrap: anywhere; /* a long unbroken title wraps instead of widening the page */
 }
 h1 {
   font-size: 1.25rem;

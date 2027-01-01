@@ -88,10 +88,12 @@
     margin: 0;
     padding: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
   .row {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
     padding: 10px 12px;
     border-radius: var(--r-m);
@@ -131,6 +133,12 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
+  }
+  /* Agent, model and effort may need two lines on a phone. */
+  .meta .badge {
+    height: auto;
+    min-height: 22px;
+    white-space: normal;
   }
   .badge.strong {
     font-weight: 600;

@@ -1,6 +1,6 @@
 <script lang="ts" generics="T extends string">
-  // A one-line switch of a few short options sharing the row equally; for
-  // longer or growing lists use Chips, which wrap.
+  // A switch of a few short options sharing the row equally, on one line unless
+  // they do not fit; for longer or growing lists use Chips.
   let {
     options,
     value,
@@ -31,6 +31,7 @@
 <style>
   .seg {
     display: flex;
+    flex-wrap: wrap;
     gap: 3px;
     padding: 3px;
     border-radius: var(--r-m);

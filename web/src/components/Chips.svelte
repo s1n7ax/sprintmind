@@ -37,6 +37,7 @@
   }
   button {
     flex: none;
+    max-width: 100%;
     min-height: 36px;
     padding: 0 12px;
     border-radius: 999px;
