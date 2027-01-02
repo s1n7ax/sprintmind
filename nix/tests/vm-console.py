@@ -15,8 +15,11 @@ import time
 SOCKET = "/run/sprintmind-vm/console"
 
 
-def read_until(console, pattern, end):
-    """What the console says up to a match of pattern, or None after `end`."""
+def read_until(console, pattern, end, log=None):
+    """What the console says up to a match of pattern, or None after `end`.
+
+    What it says is also added to the list `log`.
+    """
     said = ""
     while time.monotonic() < end:
         try:
@@ -25,10 +28,20 @@ def read_until(console, pattern, end):
             continue
         if not data:
             raise ConnectionError("the console was closed")
-        said += data.decode(errors="replace").replace("\r", "")
+        text = data.decode(errors="replace").replace("\r", "")
+        said += text
+        if log is not None:
+            log.append(text)
         if match := re.search(pattern, said, re.DOTALL):
             return match
     return None
+
+
+def last_lines(said):
+    """The end of what the console said, with only the last line of systemd's progress."""
+    lines = [line for line in said.split("\n") if line.strip()]
+    progress = [line for line in lines if "job is running for" in line]
+    return "\n".join([line for line in lines if line not in progress][-40:] + progress[-1:])
 
 
 def connect(console, end):
@@ -51,19 +64,20 @@ def run(timeout, command):
     with socket.socket(socket.AF_UNIX) as console:
         connect(console, end)
         console.settimeout(1)
+        log = []
         # Nobody reads the console while the VM is starting.
         while time.monotonic() < end:
             try:
                 console.sendall(f"\r echo {a}''{b}-ready\r".encode())
             except TimeoutError:
-                pass  # The socket is full; what is in it already asks the same.
-            if read_until(console, f"{a}{b}-ready", min(end, time.monotonic() + 10)):
+                pass  # Enough unread lines are waiting already.
+            if read_until(console, f"{a}{b}-ready", min(end, time.monotonic() + 10), log):
                 break
         else:
-            sys.exit("the VM's console does not answer")
-        script = base64.b64encode(command.encode()).decode()
-        # The VM may still have to read the earlier questions.
+            sys.exit(f"{last_lines(''.join(log))}\nthe VM's console does not answer")
+        # The shell may still have all those lines to read before this one.
         console.settimeout(max(1, end - time.monotonic()))
+        script = base64.b64encode(command.encode()).decode()
         console.sendall(
             f" echo {a}''{b}-begin; echo {script} | base64 -d | bash 2>&1;"
             f" rc=$?; echo; echo {a}''{b}-end-$rc\r".encode()

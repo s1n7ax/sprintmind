@@ -51,3 +51,15 @@ func TestServeCreatesItsDatabase(t *testing.T) {
 		t.Errorf("the app stopped with %v", err)
 	}
 }
+
+// Stopping the app while it starts is no failure.
+func TestServeStoppedWhileStarting(t *testing.T) {
+	cfg := config.Default()
+	cfg.DataDir = filepath.Join(t.TempDir(), "data")
+	cfg.LoginTokenFile = cfg.Path("login-token")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := Serve(ctx, cfg, fstest.MapFS{}, "test", slog.New(slog.DiscardHandler)); err != nil {
+		t.Errorf("the app stopped with %v", err)
+	}
+}

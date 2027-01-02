@@ -157,6 +157,9 @@ in
       "panic=10"
     ];
     kernelModules = [ "qemu_fw_cfg" ];
+    # Not left to udev, which comes to the disk only after hundreds of other
+    # devices. With too little CPU that took longer than the wait for the disk.
+    initrd.kernelModules = [ "virtio_blk" ];
     growPartition = true;
     loader.timeout = 2;
     loader.grub = {
@@ -174,10 +177,10 @@ in
   };
 
   # The VM comes last on a busy host, so it can start slowly. By default, systemd
-  # gives up on the console's device after 90 seconds, and the console is the way
-  # in when Tailscale does not work.
-  systemd.settings.Manager.DefaultDeviceTimeoutSec = 300;
-  boot.initrd.systemd.settings.Manager.DefaultDeviceTimeoutSec = 300;
+  # gives up on a device after 90 seconds. Without its disk the VM stands still
+  # for good, and the console is the way in when Tailscale does not work.
+  systemd.settings.Manager.DefaultDeviceTimeoutSec = 1200;
+  boot.initrd.systemd.settings.Manager.DefaultDeviceTimeoutSec = 1200;
 
   systemd.services = {
     sprintmind-vm-values = {

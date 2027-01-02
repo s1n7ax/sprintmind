@@ -33,8 +33,16 @@ import (
 	"github.com/s1n7ax/sprintmind/internal/sysstat"
 )
 
-// Serve runs the app until ctx ends.
+// Serve runs the app until ctx ends, which is no error, also while it starts.
 func Serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, log *slog.Logger) error {
+	err := serve(ctx, cfg, spa, version, log)
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return err
+}
+
+func serve(ctx context.Context, cfg config.Config, spa fs.FS, version string, log *slog.Logger) error {
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return err
 	}
