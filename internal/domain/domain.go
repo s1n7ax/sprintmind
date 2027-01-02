@@ -984,8 +984,8 @@ type AddedMCPServer struct {
 	// of a sign-in server; empty means dynamic client registration.
 	ClientID        string `json:"clientId,omitempty"`
 	ClientSecretSet bool   `json:"clientSecretSet"`
-	// Browser marks a server that drives a browser: only the run holding
-	// the browser slot gets it.
+	// Browser marks a server that drives a browser: only the runs that
+	// have a browser get it.
 	Browser bool `json:"browser"`
 	// SignIn is a sign-in server's login state; SignInError says why the
 	// last sign-in or refresh failed.

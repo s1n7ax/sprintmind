@@ -1,10 +1,12 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/s1n7ax/sprintmind/internal/domain"
@@ -45,19 +47,15 @@ func ordinal(n int) string {
 	return fmt.Sprintf("%d%s", n, suffix)
 }
 
-// browserHolder describes the run that holds the browser.
+// browserHolder describes a run that has a browser.
 type browserHolder struct {
 	ticket  domain.Ticket
 	project string
 	paused  bool
 }
 
-// browserNote is the wait reason of ticket t waiting for the browser held by
-// h; h is nil when the holder is not known (a run still starting).
-func browserNote(t domain.Ticket, h *browserHolder) string {
-	if h == nil {
-		return "waiting for the browser"
-	}
+// describe names the holder and what it does, for a card of project.
+func (h browserHolder) describe(project int64) string {
 	who := fmt.Sprintf("ticket %d", h.ticket.ID)
 	switch {
 	case h.ticket.Kind == domain.KindJob:
@@ -65,7 +63,7 @@ func browserNote(t domain.Ticket, h *browserHolder) string {
 	case h.ticket.Issue != 0:
 		who = fmt.Sprintf("#%d", h.ticket.Issue)
 	}
-	if h.ticket.ProjectID != t.ProjectID {
+	if h.ticket.ProjectID != project {
 		who += " in " + h.project
 	}
 	doing := "is running"
@@ -78,28 +76,45 @@ func browserNote(t domain.Ticket, h *browserHolder) string {
 	if h.paused {
 		doing += ", paused"
 	}
-	return fmt.Sprintf("waiting for the browser (%s %s)", who, doing)
+	return who + " " + doing
 }
 
-// browserHeld reports whether a run holds the browser, and which one when it
-// is known.
-func (o *Orchestrator) browserHeld() (held bool, h *browserHolder) {
+// browserNote is the wait reason of ticket t while busy of limit browsers are
+// taken. holders may miss one whose run is still starting or ending.
+func browserNote(t domain.Ticket, busy, limit int, holders []browserHolder) string {
+	if len(holders) == 0 {
+		return "waiting for a browser"
+	}
+	names := make([]string, len(holders))
+	for i, h := range holders {
+		names[i] = h.describe(t.ProjectID)
+	}
+	list := strings.Join(names, ", ")
+	if busy == 1 {
+		return fmt.Sprintf("waiting for a browser (%s)", list)
+	}
+	return fmt.Sprintf("waiting for a browser (%d of %d busy: %s)", busy, limit, list)
+}
+
+// browserHolders returns how many browsers are taken, and the active runs
+// that have one, oldest run first so a card's list keeps its order.
+func (o *Orchestrator) browserHolders() (busy int, holders []browserHolder) {
 	o.mu.Lock()
-	held = len(o.browser) > 0
-	var holder *activeRun
+	busy = o.browsers
+	var runs []*activeRun
 	for _, ar := range o.active {
 		if ar.browser {
-			holder = ar
-			break
+			runs = append(runs, ar)
 		}
 	}
 	o.mu.Unlock()
-	if !held || holder == nil {
-		return held, nil
+	slices.SortFunc(runs, func(a, b *activeRun) int { return cmp.Compare(a.run.ID, b.run.ID) })
+	for _, ar := range runs {
+		ar.mu.Lock()
+		holders = append(holders, browserHolder{ticket: ar.ticket, project: ar.project.Name, paused: ar.paused})
+		ar.mu.Unlock()
 	}
-	holder.mu.Lock()
-	defer holder.mu.Unlock()
-	return true, &browserHolder{ticket: holder.ticket, project: holder.project.Name, paused: holder.paused}
+	return busy, holders
 }
 
 // queuedSince is when t entered Ready: its queued time, or its last change

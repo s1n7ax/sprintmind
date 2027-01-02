@@ -56,18 +56,19 @@ def run(timeout, command):
             try:
                 console.sendall(f"\r echo {a}''{b}-ready\r".encode())
             except TimeoutError:
-                # A VM that starts slowly has left so much unread that nothing
-                # more fits. It answers what it has once it reads the console.
-                pass
+                pass  # The socket is full; what is in it already asks the same.
             if read_until(console, f"{a}{b}-ready", min(end, time.monotonic() + 10)):
                 break
         else:
             sys.exit("the VM's console does not answer")
         script = base64.b64encode(command.encode()).decode()
+        # The VM may still have to read the earlier questions.
+        console.settimeout(max(1, end - time.monotonic()))
         console.sendall(
             f" echo {a}''{b}-begin; echo {script} | base64 -d | bash 2>&1;"
             f" rc=$?; echo; echo {a}''{b}-end-$rc\r".encode()
         )
+        console.settimeout(1)
         return read_until(console, f"{a}{b}-begin\n(.*)\n{a}{b}-end-([0-9]+)\n", end)
 
 

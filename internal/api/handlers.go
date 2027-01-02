@@ -1217,14 +1217,22 @@ type Settings struct {
 	// in Settings when MaxParallelRunsSet, else MaxParallelRunsDefault.
 	MaxParallelRuns int `json:"maxParallelRuns"`
 	// MaxParallelRunsDefault is the server config's limit.
-	MaxParallelRunsDefault int      `json:"maxParallelRunsDefault"`
-	MaxParallelRunsSet     bool     `json:"maxParallelRunsSet"`
-	RunTimeoutMinutes      int      `json:"runTimeoutMinutes"`
-	DailyCapUSD            float64  `json:"dailyCapUsd"`
-	TicketCapUSD           float64  `json:"ticketCapUsd"`
-	SpentTodayUSD          float64  `json:"spentTodayUsd"`
-	OpenRouterConfigured   bool     `json:"openrouterConfigured"`
-	PiModels               []string `json:"piModels"`
+	MaxParallelRunsDefault int  `json:"maxParallelRunsDefault"`
+	MaxParallelRunsSet     bool `json:"maxParallelRunsSet"`
+	// MaxParallelBrowsers is the parallel-browser limit that applies: the
+	// value set in Settings when MaxParallelBrowsersSet, else
+	// MaxParallelBrowsersDefault.
+	MaxParallelBrowsers int `json:"maxParallelBrowsers"`
+	// MaxParallelBrowsersDefault is the server config's limit, by default
+	// worked out from the server's memory.
+	MaxParallelBrowsersDefault int      `json:"maxParallelBrowsersDefault"`
+	MaxParallelBrowsersSet     bool     `json:"maxParallelBrowsersSet"`
+	RunTimeoutMinutes          int      `json:"runTimeoutMinutes"`
+	DailyCapUSD                float64  `json:"dailyCapUsd"`
+	TicketCapUSD               float64  `json:"ticketCapUsd"`
+	SpentTodayUSD              float64  `json:"spentTodayUsd"`
+	OpenRouterConfigured       bool     `json:"openrouterConfigured"`
+	PiModels                   []string `json:"piModels"`
 	// ChatGPTModels overrides the ChatGPT-plan chips (OpenAI model ids);
 	// null when the app's own list is used.
 	ChatGPTModels []string `json:"chatgptModels"`
@@ -1253,6 +1261,10 @@ func (s *Server) settings(ctx context.Context) (Settings, error) {
 			return st, err
 		}
 		st.MaxParallelRuns, st.MaxParallelRunsDefault, st.MaxParallelRunsSet = l.Effective(), l.Default, l.Set > 0
+		if l, err = s.Orch.MaxBrowsers(ctx); err != nil {
+			return st, err
+		}
+		st.MaxParallelBrowsers, st.MaxParallelBrowsersDefault, st.MaxParallelBrowsersSet = l.Effective(), l.Default, l.Set > 0
 		if st.QuestionLaneRuns, err = s.Orch.QuestionLane(ctx); err != nil {
 			return st, err
 		}
@@ -1317,6 +1329,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		// MaxParallelRuns sets the parallel-run limit; 0 goes back to the
 		// server config's value.
 		MaxParallelRuns *int `json:"maxParallelRuns"`
+		// MaxParallelBrowsers sets the parallel-browser limit; 0 goes back to
+		// the server's default.
+		MaxParallelBrowsers *int `json:"maxParallelBrowsers"`
 		// QuestionLaneRuns sets the question lane's size; 0 turns it off.
 		QuestionLaneRuns *int `json:"questionLaneRuns"`
 		// Platforms switches these AI services on and every other one off.
@@ -1328,6 +1343,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	// Checked before anything is saved, so a refused request changes nothing.
 	if in.MaxParallelRuns != nil {
 		if err := orchestrator.CheckMaxParallel(*in.MaxParallelRuns); err != nil {
+			return err
+		}
+	}
+	if in.MaxParallelBrowsers != nil {
+		if err := orchestrator.CheckMaxBrowsers(*in.MaxParallelBrowsers); err != nil {
 			return err
 		}
 	}
@@ -1383,6 +1403,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	if in.MaxParallelRuns != nil {
 		if err := s.Orch.SetMaxParallel(ctx, *in.MaxParallelRuns); err != nil {
+			return err
+		}
+	}
+	if in.MaxParallelBrowsers != nil {
+		if err := s.Orch.SetMaxBrowsers(ctx, *in.MaxParallelBrowsers); err != nil {
 			return err
 		}
 	}

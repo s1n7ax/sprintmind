@@ -80,7 +80,7 @@ A ticket or job in needs input, in review or failed: the statuses where nothing 
 _Avoid_: blocked (a dependency blocks), attention needed, unread
 
 **Wait reason**:
-The note a ticket or job in Ready shows while its run has not started: the first thing stopping it (a restart, a dependency, a free run slot, the browser), with how long it has waited since it was queued.
+The note a ticket or job in Ready shows while its run has not started: the first thing stopping it (a restart, a dependency, a free run slot, a free browser), with how long it has waited since it was queued.
 _Avoid_: hold note, blocker, queue status
 
 **Planned wait**:
@@ -202,6 +202,10 @@ _Avoid_: current ticket, active ticket, context
 A ticket the Manager proposed in a conversation, a title, an idea and its links (to tickets of the project or to other drafts of the conversation), that becomes a ticket only when the user taps Create (to Backlog) or Create & start (to Ready), together with its links; it cannot be edited, only redone by the Manager.
 _Avoid_: suggestion, proposal, pending ticket
 
+**Draft list**:
+The open conversation's ticket drafts that still wait for the user, neither created as a ticket nor redone, pinned above the message box in the Manager panel.
+_Avoid_: drafts sidebar, drafts tab, draft queue
+
 **Conversation**:
 One kept thread of messages between the user and a project's Manager, which the user can reopen and continue.
 _Avoid_: chat, thread, session
@@ -235,8 +239,12 @@ The skills and subagents that ship with the app, in this repository's `skills/` 
 _Avoid_: seed skills, default skills, local skills
 
 **Browser**:
-The one browser the app shares across every project, which a verify run, a job's run or a design run with prototypes holds while it works, paused or not.
-_Avoid_: browser slot, Playwright (the tool that drives it)
+The browser of its own that a verify run, a job's run or a design run with prototypes holds while it works, paused or not.
+_Avoid_: browser slot, browser instance, Playwright (the tool that drives it)
+
+**Parallel-browser limit**:
+The most browsers runs may hold at once across every project, within the parallel-run limit. Its default comes from the server's memory unless the server config sets one, and a value set in Settings replaces that default.
+_Avoid_: max browsers, browser slots, browser pool
 
 **MCP server**:
 A program or URL that gives runs extra tools; every run gets the app's own `sprintmind` server, the servers set in the server config, the global MCP servers, and its project's MCP servers.

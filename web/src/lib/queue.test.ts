@@ -22,12 +22,12 @@ describe('waited', () => {
 });
 
 describe('waitNote', () => {
-  const wait = { text: 'waiting for the browser (#108 is verifying)', since: ago(12) };
+  const wait = { text: 'waiting for a browser (#108 is verifying)', since: ago(12) };
   it('adds the time waited to the reason', () => {
-    expect(waitNote({ status: 'ready', wait }, t0)).toBe('waiting for the browser (#108 is verifying) · 12 min');
+    expect(waitNote({ status: 'ready', wait }, t0)).toBe('waiting for a browser (#108 is verifying) · 12 min');
   });
   it('counts up as time passes', () => {
-    expect(waitNote({ status: 'ready', wait }, t0 + 3 * 60_000)).toBe('waiting for the browser (#108 is verifying) · 15 min');
+    expect(waitNote({ status: 'ready', wait }, t0 + 3 * 60_000)).toBe('waiting for a browser (#108 is verifying) · 15 min');
   });
   it('shows nothing without a reason or outside Ready', () => {
     expect(waitNote({ status: 'ready' }, t0)).toBeUndefined();

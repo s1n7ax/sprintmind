@@ -135,8 +135,8 @@ func (ar *activeRun) movedToBacklog() (parked, startOver bool) {
 	return ar.parked, ar.startOver
 }
 
-// usesBrowser reports whether a stage may drive a browser (and so takes the
-// single browser slot and gets the browser MCP servers).
+// usesBrowser reports whether a stage may drive a browser (and so takes one
+// of the browsers and gets the browser MCP servers).
 func usesBrowser(t domain.Ticket) bool {
 	switch t.Stage {
 	case domain.StageVerify, domain.StageJob:
@@ -149,8 +149,8 @@ func usesBrowser(t domain.Ticket) bool {
 
 // startRun starts the agent for a ready ticket, or for a Manager
 // conversation with its message ask; lane starts it in the question lane.
-// started is false when the run must wait (no account with quota, browser
-// slot taken).
+// started is false when the run must wait (no account with quota, every
+// browser taken).
 func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask userMessage, lane bool) (started bool, err error) {
 	o.mu.Lock()
 	if o.deleting[t.ProjectID] {
@@ -233,16 +233,12 @@ func (o *Orchestrator) startRun(ctx context.Context, t domain.Ticket, ask userMe
 	account := creds.account
 
 	browser := usesBrowser(t)
-	if browser {
-		select {
-		case o.browser <- struct{}{}:
-		default:
-			return false, nil // another run holds the browser; try next pass
-		}
+	if browser && !o.takeBrowser(ctx) {
+		return false, nil // other runs have every browser; try next pass
 	}
 	releaseBrowser := func() {
 		if browser {
-			<-o.browser
+			o.releaseBrowser()
 		}
 	}
 
@@ -1109,7 +1105,7 @@ func (o *Orchestrator) signal(ctx context.Context, ticketID int64, sig syscall.S
 		o.event(ctx, ar, domain.EventSystem, "resumed")
 	}
 	if ar.browser {
-		o.Kick() // the browser's waiters say whether its run is paused
+		o.Kick() // the cards waiting for a browser say whether its run is paused
 	}
 	return o.saveRun(ctx, ar)
 }

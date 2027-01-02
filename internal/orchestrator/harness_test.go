@@ -653,6 +653,7 @@ func newHarness(t *testing.T, opts ...harnessOpt) *harness {
 	cfg := config.Default()
 	cfg.DataDir = filepath.Join(root, "data")
 	cfg.MaxParallelRuns = 2
+	cfg.MaxParallelBrowsers = 1 // not this machine's memory
 	cfg.MCPListen = "127.0.0.1:0"
 	cfg.SandboxPATH = os.Getenv("PATH")
 	cfg.PublicURL = "http://test"

@@ -1072,6 +1072,45 @@ test('AI services are switched off and on in Settings', async ({ page, request }
   }
 });
 
+// The parallel-browser limit has a default from the server's memory; a value
+// set in Settings replaces it, outlives a reload and can be cleared.
+test('the parallel-browser limit is set in Settings and goes back to the default', async ({ page, request }) => {
+  const limit = async () => (await (await request.get('/api/settings', { headers })).json()) as Record<string, unknown>;
+  const { maxParallelBrowsersDefault: def } = await limit();
+  try {
+    await page.goto(`/#/login?token=${token}`);
+    await page.goto('/#/settings/runs');
+    const field = page.getByLabel('Parallel browsers');
+    const save = page.getByRole('button', { name: 'Save limits' });
+    const useDefault = page.getByRole('button', { name: 'Use the server default' });
+    await expect(field).toHaveValue(String(def));
+    await expect(page.getByText(`Parallel browsers: ${def}, the server default`)).toBeVisible();
+    await expect(useDefault).toHaveCount(0);
+
+    await field.fill('7');
+    await save.click();
+    await expect(page.getByText(`Parallel browsers: 7, set here; the server default is ${def}.`)).toBeVisible();
+    await page.reload();
+    await expect(field).toHaveValue('7');
+
+    // Out of range: the form keeps it, and the API refuses it with the range.
+    await field.fill('21');
+    await save.click();
+    expect(await field.evaluate((e: HTMLInputElement) => e.validationMessage)).not.toBe('');
+    const refused = await request.put('/api/settings', { headers, data: { maxParallelBrowsers: 21 } });
+    expect(refused.status()).toBe(400);
+    expect(await refused.text()).toContain('maxParallelBrowsers must be 0 (the server default) to 20');
+    expect(await limit()).toMatchObject({ maxParallelBrowsers: 7, maxParallelBrowsersSet: true });
+
+    await useDefault.click();
+    await expect(field).toHaveValue(String(def));
+    await expect(useDefault).toHaveCount(0);
+    expect(await limit()).toMatchObject({ maxParallelBrowsers: def, maxParallelBrowsersSet: false });
+  } finally {
+    expect((await request.put('/api/settings', { headers, data: { maxParallelBrowsers: 0 } })).ok()).toBeTruthy();
+  }
+});
+
 test('on a phone, the live markdown editor keeps the typed text in order', async ({ page, request }) => {
   const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
   const project = projects.find((p) => p.repo === 'e2e/demo')!;
@@ -1159,19 +1198,42 @@ test('a Manager draft is created with Create or Create & start', async ({ page, 
 
   await page.goto(`/#/login?token=${token}`);
   await page.goto(`/#/p/${project.id}/manager/${conv.id}`);
-  const cards = page.getByRole('article', { name: 'Ticket draft' });
-  await expect(cards).toHaveCount(1, { timeout: 30_000 });
-  const first = cards.first();
-  await expect(first.getByRole('button')).toHaveText(['Create', 'Create & start']);
-  await expect(first.getByRole('button', { name: 'Create & start' })).toHaveClass(/primary/);
-  await expect(first.getByRole('button', { name: 'Create', exact: true })).not.toHaveClass(/primary/);
-  await expect(first.getByText(/Starts right away|Goes to Backlog/)).toHaveCount(0);
+  const list = page.getByRole('region', { name: 'Ticket drafts' });
+  const draft = list.getByRole('button', { name: 'Fix the flaky e2e test' });
+  const card = list.getByRole('article', { name: 'Ticket draft' });
+  const lines = page.locator('.draft-line');
+  // The draft is pinned by its title only, without a reload.
+  await expect(draft).toHaveCount(1, { timeout: 30_000 });
+  await expect(card).toHaveCount(0);
+  await draft.click();
+  await expect(card.getByRole('button')).toHaveText(['Create', 'Create & start']);
+  await expect(card.getByRole('button', { name: 'Create & start' })).toHaveClass(/primary/);
+  await expect(card.getByRole('button', { name: 'Create', exact: true })).not.toHaveClass(/primary/);
 
-  // Create files it in Backlog; the card links the ticket and its buttons go.
-  await first.getByRole('button', { name: 'Create', exact: true }).click();
-  const backlogLink = first.getByRole('link', { name: /^#\d+$/ });
+  // A failed create keeps the draft, open at its error even when a long idea had scrolled it away; then it can be tried again.
+  const reason = 'could not create the ticket: no space left';
+  const conversation = `**/api/manager/${conv.id}`;
+  await page.route(`${conversation}/drafts/*/create`, (route) => route.fulfill({ status: 502, json: { error: reason } }));
+  await page.route(conversation, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.drafts[0].error = reason;
+    await route.fulfill({ response: res, json: body });
+  });
+  await card.locator('.idea').evaluate((el) => (el.innerHTML = '<p>A long idea.</p>'.repeat(200)));
+  await list.locator('ul').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await card.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(card.getByText(reason)).toBeInViewport();
+  await expect(card.getByRole('button', { name: 'Create', exact: true })).toBeEnabled();
+  await page.unroute(`${conversation}/drafts/*/create`);
+  await page.unroute(conversation);
+
+  // Create files it in Backlog; the list goes and the draft's line links the ticket.
+  await card.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.locator('.toast').last()).toHaveText('Ticket created in backlog');
+  await expect(list).toHaveCount(0);
+  const backlogLink = lines.first().getByRole('link', { name: /^#\d+$/ });
   await expect(backlogLink).toBeVisible();
-  await expect(first.getByRole('button')).toHaveCount(0);
   const backlogId = Number((await backlogLink.textContent())!.slice(1));
   expect((await ticket(request, backlogId)).status).toBe('backlog');
 
@@ -1180,11 +1242,12 @@ test('a Manager draft is created with Create or Create & start', async ({ page, 
   await expect(page.getByLabel('The Manager is answering')).toHaveCount(0, { timeout: 30_000 });
   await page.getByRole('textbox', { name: 'Message the Manager' }).fill('And one more');
   await page.getByRole('button', { name: 'Send' }).click();
-  await expect(cards).toHaveCount(2, { timeout: 30_000 });
-  const second = cards.nth(1);
-  await second.getByRole('button', { name: 'Create & start' }).click();
-  const startedLink = second.getByRole('link', { name: /^#\d+$/ });
+  await expect(lines).toHaveCount(2, { timeout: 30_000 });
+  await lines.nth(1).getByRole('button').click();
+  await card.getByRole('button', { name: 'Create & start' }).click();
+  const startedLink = lines.nth(1).getByRole('link', { name: /^#\d+$/ });
   await expect(startedLink).toBeVisible();
+  await expect(list).toHaveCount(0);
   await expect(page).toHaveURL(/\/board$/);
   const startedId = Number((await startedLink.textContent())!.slice(1));
   expect(startedId).not.toBe(backlogId);
@@ -1980,6 +2043,96 @@ test('a ticket stays on screen while its tabs change', async ({ page }) => {
   }
 });
 
+// The draft list over the mock's data: one draft redone (into one whose Create
+// failed), and two of which one must be created before the other.
+for (const [device, viewport] of [
+  ['a computer', { width: 1280, height: 800 }],
+  ['a phone', { width: 390, height: 800 }],
+  ['a phone with its keyboard open', { width: 390, height: 440 }],
+] as const) {
+  test.describe(`the draft list on ${device}`, () => {
+    test.use({ viewport });
+
+    const list = (page: Page) => page.getByRole('region', { name: 'Ticket drafts' });
+    const title = (page: Page, name: string) => list(page).getByRole('button', { name });
+    const card = (page: Page) => list(page).getByRole('article', { name: 'Ticket draft' });
+    const create = (page: Page) => card(page).getByRole('button', { name: 'Create', exact: true });
+    const fold = (page: Page) => list(page).getByRole('button', { name: /^Ticket drafts/ });
+
+    test.beforeEach(async ({ page }) => {
+      await page.goto('/?mock#/p/1/manager/503');
+      await expect(list(page)).toBeVisible();
+    });
+
+    test('pins titles, expands one at a time and folds away', async ({ page }) => {
+      await expect(fold(page)).toHaveText(/3/);
+      await expect(list(page).locator('li')).toHaveCount(3); // not the redone one
+      await expect(card(page)).toHaveCount(0);
+
+      await title(page, 'Fix the flaky').click();
+      await expect(card(page)).toContainText('The Playwright smoke test fails');
+      await expect(card(page)).toContainText('GitHub did not answer');
+      await title(page, 'Retry the smoke').click();
+      await expect(card(page)).toHaveCount(1);
+      await expect(card(page)).toContainText('#102');
+
+      await fold(page).click();
+      await expect(list(page).locator('li')).toHaveCount(0);
+      // The line of a redone draft opens its newest version, and unfolds the list.
+      const redone = page.locator('.draft-line').first();
+      await expect(redone).toContainText('Redone');
+      await redone.getByRole('button').click();
+      await expect(card(page)).toContainText('GitHub did not answer');
+    });
+
+    test('keeps the Create buttons and the message box on screen for a long idea', async ({ page }) => {
+      await title(page, 'Fix the flaky').click();
+      await card(page).locator('.idea').evaluate((el) => (el.innerHTML = '<p>A long idea.</p>'.repeat(200)));
+      const size = page.viewportSize()!;
+      const inside = async (l: ReturnType<typeof create>, top: number, bottom: number) => {
+        const b = (await l.boundingBox())!;
+        expect(b.y).toBeGreaterThanOrEqual(top);
+        expect(b.y + b.height).toBeLessThanOrEqual(bottom);
+      };
+      const box = (await list(page).boundingBox())!;
+      expect(box.height).toBeLessThanOrEqual(size.height / 2);
+      await inside(create(page), box.y, box.y + box.height);
+      await inside(card(page).getByRole('button', { name: 'Create & start' }), box.y, box.y + box.height);
+      await inside(card(page).getByText('GitHub did not answer'), box.y, box.y + box.height);
+      await inside(page.getByRole('textbox', { name: 'Message the Manager' }), box.y + box.height, size.height);
+      const msgs = page.locator('.msgs');
+      await expect.poll(() => msgs.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2); // still at the end
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
+    });
+
+    test('creates the drafts in order until the list is gone', async ({ page }) => {
+      await title(page, 'Drop the smoke').click();
+      await expect(create(page)).toBeDisabled();
+      await expect(card(page)).toContainText('Create “Retry the smoke test once on CI” first');
+      await title(page, 'Retry the smoke').click();
+      await create(page).click();
+      await expect(page.locator('.toast').last()).toHaveText('Ticket created in backlog');
+      await expect(fold(page)).toHaveText(/2/);
+      await title(page, 'Drop the smoke').click();
+      await create(page).click();
+      await expect(fold(page)).toHaveText(/1/);
+      await title(page, 'Fix the flaky').click();
+      await card(page).getByRole('button', { name: 'Create & start' }).click();
+      await expect(list(page)).toHaveCount(0);
+      // Each line links to its ticket, the redone one to its newest version's.
+      await expect(page.locator('.draft-line').getByRole('link', { name: /^#\d+$/ })).toHaveCount(4);
+    });
+
+    test('belongs to the open conversation', async ({ page }) => {
+      await page.getByRole('button', { name: 'Back to conversations' }).click();
+      await page.locator('.conv').filter({ hasText: 'board' }).locator('.open').first().click();
+      await expect(page.getByRole('textbox', { name: 'Message the Manager' })).toBeVisible();
+      await expect(page.locator('.msgs .text').first()).toBeVisible();
+      await expect(list(page)).toHaveCount(0);
+    });
+  });
+}
+
 // The Manager panel over the mock's data: a sidebar on a computer, a sheet on a phone.
 test.describe('the Manager panel', () => {
   const panel = (page: Page) => page.getByRole('complementary', { name: 'Manager' });
@@ -2082,8 +2235,8 @@ test.describe('the Manager panel', () => {
       await panel(page).locator('.pickers summary').click();
       await panel(page).locator('.pickers').getByText('Sonnet').first().click();
       await expect(panel(page).locator('.pickers summary')).toContainText('Sonnet');
-      const draft = panel(page).getByRole('article', { name: 'Ticket draft' }).filter({ has: page.locator('button.primary:enabled') }).first();
-      await draft.getByRole('button', { name: 'Create', exact: true }).click();
+      await panel(page).getByRole('region', { name: 'Ticket drafts' }).getByRole('button', { name: 'Retry the smoke test once on CI' }).click();
+      await panel(page).getByRole('button', { name: 'Create', exact: true }).click();
       await expect(panel(page).getByText(/^Created #\d+/).first()).toBeVisible();
 
       const confirm = page.getByRole('dialog');
