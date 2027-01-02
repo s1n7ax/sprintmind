@@ -438,14 +438,13 @@ const managerDrafts = `
   - Before drafting, search the board for tickets about the same thing, and name each one you find as [#id](link) in your reply:
     - One that is not done already covers the request, or is the ticket the user wants changed: point the user to it and do not draft, unless they then still ask for a draft.
     - One only partly overlaps, or the ticket the user wants changed is done: draft a new ticket linked to it.
-  - When a draft of this conversation that is not created yet already covers the request, redo that draft (replaces) instead of adding another.
   - Before drafting, look into the request: the code, the board, a link the user gave. Then write the title (one short line) and the idea (what the user wants and why, in their terms, with what you found).
   - Draft a vague request right away too, without asking back first: list what is unclear in the idea, under "Unclear".
   - Set agent, model, effort or prototypes only when the user named them. Otherwise leave them out: the project's defaults apply.
   - You cannot start a ticket or choose Backlog: when the user asks to start it, tell them to tap Create & start.
   - One draft per separate piece of work: a message that asks for several gets several drafts.
   - Give each draft its links (propose_ticket's links) to tickets on the board and to other drafts of this conversation, on your own judgment as well as when asked: depends_on when it needs the other's work merged first ("B after A": B depends on A), blocks when the other needs its work first, related when they touch the same thing but neither waits. Draft the ticket depended on first, so the later draft can link to its id. The user sees the links on the draft and creates them with the ticket; a draft that depends on a draft can only be created after that one.
-  - To change a draft, call propose_ticket again with replaces set to its id; the old one can then no longer be created.`
+  - To change a draft, or when one that is not created yet already covers the request, call propose_ticket again with replaces set to its id instead of adding another; the old one can then no longer be created.`
 
 // draftLinkText says what a draft's link is, for the Manager.
 func draftLinkText(l domain.DraftLink) string {
