@@ -1,12 +1,11 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
-	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -24,19 +23,21 @@ func TestServeCreatesItsDatabase(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	// Until the app listens, stopping it cuts its start short, which Serve
-	// reports as an error.
-	listening := &logWatch{text: "msg=listening", seen: make(chan struct{})}
 	done := make(chan error, 1)
-	go func() {
-		done <- Serve(ctx, cfg, fstest.MapFS{}, "test", slog.New(slog.NewTextHandler(listening, nil)))
-	}()
-	select {
-	case <-listening.seen:
-	case err := <-done:
-		t.Fatalf("the app stopped: %v", err)
-	case <-time.After(30 * time.Second):
-		t.Fatal("the app did not start")
+	go func() { done <- Serve(ctx, cfg, fstest.MapFS{}, "test", slog.New(slog.DiscardHandler)) }()
+	// The app writes the login token after it has opened its database.
+	deadline := time.After(30 * time.Second)
+	for {
+		if _, err := os.Stat(cfg.LoginTokenFile); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("the app stopped: %v", err)
+		case <-deadline:
+			t.Fatal("the app did not start")
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 	dbs, err := filepath.Glob(cfg.Path("*.db"))
 	if err != nil {
@@ -49,18 +50,4 @@ func TestServeCreatesItsDatabase(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Errorf("the app stopped with %v", err)
 	}
-}
-
-// logWatch is a log output that closes seen once a line holds text.
-type logWatch struct {
-	text string
-	seen chan struct{}
-	once sync.Once
-}
-
-func (w *logWatch) Write(line []byte) (int, error) {
-	if bytes.Contains(line, []byte(w.text)) {
-		w.once.Do(func() { close(w.seen) })
-	}
-	return len(line), nil
 }

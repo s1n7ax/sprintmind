@@ -52,6 +52,9 @@ let
     }) cfg.mcpServers;
     skillsSeedDir = "${cfg.package}/share/sprintmind/agent-config";
   }
+  // optionalAttrs (cfg.maxParallelBrowsers != null) {
+    inherit (cfg) maxParallelBrowsers;
+  }
   // optionalAttrs (cfg.githubTokenFile != null) {
     githubTokenFile = "${credDir}/github-token";
   }
@@ -148,6 +151,17 @@ in
       description = "Maximum number of agent runs at once. The app's Settings can override it without a deploy.";
     };
 
+    maxParallelBrowsers = mkOption {
+      type = types.nullOr (types.ints.between 1 20);
+      default = null;
+      description = ''
+        Maximum number of agent runs that use a browser at once, within
+        maxParallelRuns. null takes it from the server's memory when the app
+        starts: one per 2 GiB, from 1 to 5. The app's Settings can override it
+        without a deploy.
+      '';
+    };
+
     runTimeoutMinutes = mkOption {
       type = types.ints.positive;
       default = 120;
@@ -215,7 +229,7 @@ in
       type = types.listOf types.str;
       default = lib.filter (n: n == "playwright") (lib.attrNames cfg.mcpServers);
       defaultText = lib.literalExpression ''[ "playwright" ]'';
-      description = "MCP servers that drive a browser; only one run at a time may use them.";
+      description = "MCP servers that drive a browser; only runs that have a browser get them, at most maxParallelBrowsers at once.";
     };
 
     extraSandboxPackages = mkOption {

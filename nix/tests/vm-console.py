@@ -31,16 +31,6 @@ def read_until(console, pattern, end):
     return None
 
 
-def send(console, text, end):
-    """Type text, and wait for room until `end` when the console is full."""
-    data = text.encode()
-    while data and time.monotonic() < end:
-        try:
-            data = data[console.send(data):]
-        except TimeoutError:
-            continue
-
-
 def connect(console, end):
     """Connect to the VM, which has no console yet right after its service started."""
     end = min(end, time.monotonic() + 120)
@@ -61,22 +51,24 @@ def run(timeout, command):
     with socket.socket(socket.AF_UNIX) as console:
         connect(console, end)
         console.settimeout(1)
-        # Nobody reads the console while the VM is starting. In a slow VM that
-        # takes so long that the marks fill it up.
+        # Nobody reads the console while the VM is starting.
         while time.monotonic() < end:
-            attempt = min(end, time.monotonic() + 10)
-            send(console, f"\r echo {a}''{b}-ready\r", attempt)
-            if read_until(console, f"{a}{b}-ready", attempt):
+            try:
+                console.sendall(f"\r echo {a}''{b}-ready\r".encode())
+            except TimeoutError:
+                pass  # The socket is full; what is in it already asks the same.
+            if read_until(console, f"{a}{b}-ready", min(end, time.monotonic() + 10)):
                 break
         else:
             sys.exit("the VM's console does not answer")
         script = base64.b64encode(command.encode()).decode()
-        send(
-            console,
+        # The VM may still have to read the earlier questions.
+        console.settimeout(max(1, end - time.monotonic()))
+        console.sendall(
             f" echo {a}''{b}-begin; echo {script} | base64 -d | bash 2>&1;"
-            f" rc=$?; echo; echo {a}''{b}-end-$rc\r",
-            end,
+            f" rc=$?; echo; echo {a}''{b}-end-$rc\r".encode()
         )
+        console.settimeout(1)
         return read_until(console, f"{a}{b}-begin\n(.*)\n{a}{b}-end-([0-9]+)\n", end)
 
 

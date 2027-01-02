@@ -379,7 +379,7 @@
 
     <label class="toggle">
       <input type="checkbox" bind:checked={form.browser} />
-      <span>Drives a browser. Only the run holding the browser (verify, jobs, prototypes) gets it.</span>
+      <span>Drives a browser. Only runs that have a browser (verify, jobs, prototypes) get it.</span>
     </label>
   </form>
   {#if failed}<p class="bad small" role="alert" bind:this={failedEl}>{approving ? 'Not approved' : 'Not saved'}: {failed}</p>{/if}

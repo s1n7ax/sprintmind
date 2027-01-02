@@ -14,8 +14,15 @@ const SettingMaxParallel = "max_parallel_runs"
 // MaxParallelCap is the highest parallel-run limit Settings accepts.
 const MaxParallelCap = 20
 
-// ParallelLimit is the parallel-run limit: the server config's value and the
-// one set in Settings.
+// SettingMaxBrowsers is the settings key of the parallel-browser limit set in
+// Settings; unset means the server config's maxParallelBrowsers applies.
+const SettingMaxBrowsers = "max_parallel_browsers"
+
+// MaxBrowsersCap is the highest parallel-browser limit Settings accepts.
+const MaxBrowsersCap = 20
+
+// ParallelLimit is the parallel-run or the parallel-browser limit: the server
+// config's value and the one set in Settings.
 type ParallelLimit struct {
 	Default int // the server config's value
 	Set     int // the value set in Settings; 0 when unset
@@ -31,8 +38,20 @@ func (l ParallelLimit) Effective() int {
 
 // MaxParallel returns the parallel-run limit and where it comes from.
 func (o *Orchestrator) MaxParallel(ctx context.Context) (ParallelLimit, error) {
-	l := ParallelLimit{Default: o.cfg.MaxParallelRuns}
-	v, found, err := o.st.Setting(ctx, SettingMaxParallel)
+	return o.limitSetting(ctx, SettingMaxParallel, o.cfg.MaxParallelRuns)
+}
+
+// MaxBrowsers returns the parallel-browser limit and where it comes from. A
+// server config value over MaxBrowsersCap counts as the cap.
+func (o *Orchestrator) MaxBrowsers(ctx context.Context) (ParallelLimit, error) {
+	return o.limitSetting(ctx, SettingMaxBrowsers, min(o.cfg.MaxParallelBrowsers, MaxBrowsersCap))
+}
+
+// limitSetting reads the limit stored under key, whose server config value is
+// def.
+func (o *Orchestrator) limitSetting(ctx context.Context, key string, def int) (ParallelLimit, error) {
+	l := ParallelLimit{Default: def}
+	v, found, err := o.st.Setting(ctx, key)
 	if err != nil || !found {
 		return l, err
 	}
@@ -51,6 +70,15 @@ func CheckMaxParallel(n int) error {
 	return nil
 }
 
+// CheckMaxBrowsers returns an ErrInvalid error naming the allowed range when
+// n cannot be given to SetMaxBrowsers.
+func CheckMaxBrowsers(n int) error {
+	if n < 0 || n > MaxBrowsersCap {
+		return invalid("maxParallelBrowsers must be 0 (the server default) to %d", MaxBrowsersCap)
+	}
+	return nil
+}
+
 // SetMaxParallel sets the parallel-run limit (1–MaxParallelCap), or clears
 // it with 0 so the server config's value applies again. It takes effect at
 // once: a raise starts waiting tickets, a cut stops no working run. It
@@ -60,11 +88,29 @@ func (o *Orchestrator) SetMaxParallel(ctx context.Context, n int) error {
 	if err := CheckMaxParallel(n); err != nil {
 		return err
 	}
+	return o.setLimit(ctx, SettingMaxParallel, n)
+}
+
+// SetMaxBrowsers sets the parallel-browser limit (1–MaxBrowsersCap), or
+// clears it with 0 so the server config's value applies again. It takes
+// effect at once: a raise starts waiting runs, a cut stops no working run. It
+// returns an ErrInvalid error for a value out of range, changing nothing, and
+// the store's error when the write fails.
+func (o *Orchestrator) SetMaxBrowsers(ctx context.Context, n int) error {
+	if err := CheckMaxBrowsers(n); err != nil {
+		return err
+	}
+	return o.setLimit(ctx, SettingMaxBrowsers, n)
+}
+
+// setLimit stores a checked limit under key, or clears it with 0, and wakes
+// the scheduler to apply it.
+func (o *Orchestrator) setLimit(ctx context.Context, key string, n int) error {
 	var err error
 	if n == 0 {
-		err = o.st.DeleteSetting(ctx, SettingMaxParallel)
+		err = o.st.DeleteSetting(ctx, key)
 	} else {
-		err = o.st.SetSetting(ctx, SettingMaxParallel, strconv.Itoa(n))
+		err = o.st.SetSetting(ctx, key, strconv.Itoa(n))
 	}
 	if err != nil {
 		return err
@@ -81,6 +127,39 @@ func (o *Orchestrator) parallelLimit(ctx context.Context) int {
 		o.log.Error("read parallel-run limit", "err", err)
 	}
 	return l.Effective()
+}
+
+// browserLimit is the parallel-browser limit the scheduler applies now. A
+// store error falls back to the server config's value, as in parallelLimit.
+func (o *Orchestrator) browserLimit(ctx context.Context) int {
+	l, err := o.MaxBrowsers(ctx)
+	if err != nil {
+		o.log.Error("read parallel-browser limit", "err", err)
+	}
+	return l.Effective()
+}
+
+// takeBrowser takes a browser for a run that is starting, and reports false
+// when the parallel-browser limit leaves none. The run gives it back with
+// releaseBrowser.
+func (o *Orchestrator) takeBrowser(ctx context.Context) bool {
+	limit := o.browserLimit(ctx)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.browsers >= limit {
+		return false
+	}
+	o.browsers++
+	return true
+}
+
+// releaseBrowser gives a browser back and wakes the scheduler for the runs
+// waiting for one.
+func (o *Orchestrator) releaseBrowser() {
+	o.mu.Lock()
+	o.browsers--
+	o.mu.Unlock()
+	o.Kick()
 }
 
 // SettingQuestionLane is the settings key of the question lane's size: how

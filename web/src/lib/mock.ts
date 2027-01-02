@@ -190,6 +190,9 @@ const settings = {
   maxParallelRuns: 5,
   maxParallelRunsDefault: 5,
   maxParallelRunsSet: false,
+  maxParallelBrowsers: 2,
+  maxParallelBrowsersDefault: 2,
+  maxParallelBrowsersSet: false,
   questionLaneRuns: 1,
   runTimeoutMinutes: 120,
   dailyCapUsd: 5,
@@ -1470,6 +1473,10 @@ on('PUT', '/api/settings', (_m, b) => {
     const n = b.maxParallelRuns;
     if (!Number.isInteger(n) || n < 0 || n > 20) throw new ApiError(400, 'maxParallelRuns must be 0 (the server default) to 20');
   }
+  if (b.maxParallelBrowsers !== undefined) {
+    const n = b.maxParallelBrowsers;
+    if (!Number.isInteger(n) || n < 0 || n > 20) throw new ApiError(400, 'maxParallelBrowsers must be 0 (the server default) to 20');
+  }
   if (b.questionLaneRuns !== undefined) {
     const n = b.questionLaneRuns;
     if (!Number.isInteger(n) || n < 0 || n > 5) throw new ApiError(400, 'questionLaneRuns must be 0 (no question lane) to 5');
@@ -1488,6 +1495,10 @@ on('PUT', '/api/settings', (_m, b) => {
   if (b.maxParallelRuns !== undefined) {
     settings.maxParallelRunsSet = b.maxParallelRuns > 0;
     settings.maxParallelRuns = b.maxParallelRuns || settings.maxParallelRunsDefault;
+  }
+  if (b.maxParallelBrowsers !== undefined) {
+    settings.maxParallelBrowsersSet = b.maxParallelBrowsers > 0;
+    settings.maxParallelBrowsers = b.maxParallelBrowsers || settings.maxParallelBrowsersDefault;
   }
   if (b.questionLaneRuns !== undefined) settings.questionLaneRuns = b.questionLaneRuns;
   return settings;
@@ -1682,6 +1693,7 @@ const drafts: TicketDraft[] = [
     idea: 'The Playwright smoke test fails about one run in five on CI: the board sometimes renders before the fake GitHub answers.\n\n- Make the test wait for the board to load\n- Run it 20 times in a row to prove it',
     model: 'sonnet',
     prototypes: false,
+    error: 'could not create the ticket: GitHub did not answer',
     createdAt: ago(12),
   },
   {
@@ -1824,7 +1836,7 @@ on('POST', '/api/manager/(\\d+)/drafts/(\\d+)/create', (m, b) => {
     createdAt: new Date().toISOString(),
   });
   tickets.push(t);
-  d.ticketId = t.id;
+  Object.assign(d, { ticketId: t.id, error: undefined });
   emit({ type: 'board', projectId: t.projectId });
   emit({ type: 'draft', projectId: t.projectId, ticketId: c.id, data: d });
   // Drafts linked to it now link to its ticket.
