@@ -120,7 +120,8 @@ test.describe('dictation', () => {
           await expect.poll(() => text(box)).toBe(`${before}ice cream is good`);
           await mic.click();
           await expect(mic).toHaveAccessibleName('Dictate');
-          expect(await running(page)).toBe(0);
+          // The button is off at once; the recognizer ends a little later, after its last correction.
+          await expect.poll(() => running(page)).toBe(0);
           expect(await text(box)).toBe(`${before}ice cream is good`);
 
           // The button is inside the box and the text keeps clear of it.
