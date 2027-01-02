@@ -206,12 +206,11 @@ test.describe('dictation', () => {
     await micOf(box).click();
     await hear(page, ['what is next']);
     await expect(page.locator('.msgs .user', { hasText: 'what is next' })).toHaveCount(0);
-    // Grab it first: a real recognizer can still be about to report.
-    await page.evaluate(() => Object.assign(window, { late: (window.recognizers.at(-1) as unknown as { onresult: unknown }).onresult }));
     await page.getByRole('button', { name: 'Send' }).click();
     await expect(page.locator('aside').getByText('what is next')).toBeVisible();
     await expect(micOf(box)).toHaveAccessibleName('Dictate');
     expect(await running(page)).toBe(0);
+    // The recognizer can still be about to report.
     await hear(page, ['what is next week', true]);
     expect(await text(box)).toBe('');
   });

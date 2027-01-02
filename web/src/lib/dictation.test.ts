@@ -258,13 +258,11 @@ describe('Dictation', () => {
       mic().hear(['hello']);
       dictation.sync(box, 'hello');
       expect(state().listening).toBe(box);
-      const { onresult } = mic();
       box.value = '';
       if (end === 'abort') dictation.abort();
       else dictation.sync(box, '');
       expect(mic().calls).toEqual(['start', 'abort']);
-      expect(mic().onresult).toBeNull();
-      expect(onresult).not.toBeNull();
+      mic().hear(['hello there', 'final']);
       expect(state().listening).toBeNull();
       expect(box.value).toBe('');
     }
