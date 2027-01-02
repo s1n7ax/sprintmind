@@ -70,6 +70,7 @@
     padding: 8px 16px 16px;
     overflow-y: auto;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
   footer {

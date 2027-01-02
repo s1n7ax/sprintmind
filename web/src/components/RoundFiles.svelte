@@ -42,6 +42,6 @@
   }
   .files a {
     max-width: 100%;
-    overflow-wrap: anywhere;
+    white-space: normal;
   }
 </style>
