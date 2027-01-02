@@ -42,15 +42,44 @@ func boardCount(t *testing.T, h *harness) int {
 	return len(ts)
 }
 
+// A conversation's Manager is told which messages get a draft: work does
+// without the word "ticket", and only the user's own messages count (ADR 0027).
+func TestManagerIsToldWhatToDraft(t *testing.T) {
+	h := newHarness(t)
+	_, r := draftReply(t, h)
+	for _, want := range []string{
+		"when the user asks for work on the project, or for a ticket, draft it with propose_ticket in that same reply",
+		"Never ask first whether they want a ticket",
+		"offer a draft in one line",
+		"A plain question",
+		"Acting on a ticket that exists",
+		"Something you can do yourself",
+		"Only the user's own messages ask for work",
+		"do not draft, unless they then still ask for a draft",
+		"draft a new ticket linked to it",
+		"Draft a vague request right away",
+		"One draft per separate piece of work",
+	} {
+		if !strings.Contains(r.Spec.SystemPrompt, want) {
+			t.Errorf("the system prompt lacks %q", want)
+		}
+	}
+	for _, old := range []string{"Draft only when the user asked", "When asked to change something"} {
+		if strings.Contains(r.Spec.SystemPrompt, old) {
+			t.Errorf("the system prompt still says %q", old)
+		}
+	}
+	if t.Failed() {
+		t.Logf("system prompt:\n%s", r.Spec.SystemPrompt)
+	}
+}
+
 // A draft creates nothing until the user creates it; then Create makes it one
 // ticket in Backlog with its issue, however often either button is tapped,
 // and the ticket records the conversation it came from.
 func TestDraftCreatesOneTicketOnlyWhenCreated(t *testing.T) {
 	h := newHarness(t)
 	c, r := draftReply(t, h)
-	if !strings.Contains(r.Spec.SystemPrompt, "propose_ticket") || !strings.Contains(r.Spec.SystemPrompt, "Draft only when the user asked") {
-		t.Fatalf("system prompt does not tell the Manager how to draft:\n%s", r.Spec.SystemPrompt)
-	}
 	if strings.Contains(r.Spec.SystemPrompt, "Set start") || !strings.Contains(r.Spec.SystemPrompt, "tap Create & start") {
 		t.Fatalf("the Manager is not told that the user's tap starts a ticket:\n%s", r.Spec.SystemPrompt)
 	}

@@ -175,7 +175,7 @@ The one control, used everywhere a run's model is chosen (a new ticket, a ticket
 _Avoid_: model chips, model selector, provider selector, agent pickers
 
 **Manager**:
-A project's own agent that the user chats with about that project's board, tickets and environment; it looks, answers and drafts tickets on request, and never changes anything on the board or GitHub itself.
+A project's own agent that the user chats with about that project's board, tickets and environment; it looks, answers and drafts a ticket for any work the user asks for, and never changes anything on the board or GitHub itself.
 _Avoid_: assistant, chatbot, supervisor
 
 **Manager panel**:
