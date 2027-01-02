@@ -2,6 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import dictation from '../lib/dictation.svelte';
   import { DESKTOP_QUERY, sendsOnKey } from '../lib/enterToSend';
   import { clock, errorText } from '../lib/format';
   import { chatItems, isWaiting, type ChatItem } from '../lib/manager';
@@ -12,6 +13,7 @@
   import type { Conversation, Project, RunEvent, TicketDraft } from '../lib/types';
   import ModelPicker from './ModelPicker.svelte';
   import DeleteConversationsSheet from './DeleteConversationsSheet.svelte';
+  import Dictated from './Dictated.svelte';
   import DraftLine from './DraftLine.svelte';
   import DraftList from './DraftList.svelte';
   import Icon from './Icon.svelte';
@@ -167,6 +169,7 @@
 
   function send(e: SubmitEvent) {
     e.preventDefault();
+    dictation.abort();
     const text = (managerPanel.texts[place] ?? '').trim();
     if (!text) return;
     managerPanel.texts[place] = '';
@@ -255,17 +258,21 @@
     {#if waiting.length}<DraftList bind:this={draftList} {project} drafts={waiting} oncreate={createDraft} />{/if}
     <div class="about"><OpenTicket {ticket} /></div>
     <form class="send" onsubmit={send}>
-      <textarea
-        bind:this={box}
-        bind:value={managerPanel.texts[place]}
-        rows="1"
-        placeholder={answering ? 'Add to the question' : 'Ask a follow-up'}
-        aria-label="Message the Manager"
-        onkeydown={(e) => {
-          if (!sendsOnKey(e, matchMedia(DESKTOP_QUERY).matches)) return;
-          e.preventDefault();
-          (e.currentTarget.form as HTMLFormElement).requestSubmit();
-        }}></textarea>
+      <div class="grow">
+        <Dictated value={managerPanel.texts[place]} messageAbove>
+          <textarea
+            bind:this={box}
+            bind:value={managerPanel.texts[place]}
+            rows="1"
+            placeholder={answering ? 'Add to the question' : 'Ask a follow-up'}
+            aria-label="Message the Manager"
+            onkeydown={(e) => {
+              if (!sendsOnKey(e, matchMedia(DESKTOP_QUERY).matches)) return;
+              e.preventDefault();
+              (e.currentTarget.form as HTMLFormElement).requestSubmit();
+            }}></textarea>
+        </Dictated>
+      </div>
       {#if answering}
         <button class="btn" type="button" onclick={stop} aria-label="Stop"><Icon name="stop" size={18} /></button>
       {/if}
@@ -420,8 +427,6 @@
     padding: 8px 16px calc(10px + var(--safe-b));
   }
   .send textarea {
-    flex: 1;
-    min-width: 0;
     /* one line high to start (overrides the global multi-line textarea size); grows to about 6 lines */
     min-height: 44px;
     max-height: calc(6 * 1.45em + 22px);

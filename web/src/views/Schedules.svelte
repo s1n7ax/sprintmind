@@ -1,8 +1,10 @@
 <script lang="ts">
+  import Dictated from '../components/Dictated.svelte';
   import ModelPicker from '../components/ModelPicker.svelte';
   import Sheet from '../components/Sheet.svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import dictation from '../lib/dictation.svelte';
   import { clock, errorText, relative } from '../lib/format';
   import { href } from '../lib/router.svelte';
   import type { Project, Schedule, ScheduleInput } from '../lib/types';
@@ -17,6 +19,7 @@
     { label: 'Nightly 2:00', cron: '0 2 * * *' },
   ];
 
+  const uid = $props.id();
   let list = $state<Schedule[] | null>(null);
   let error = $state<string | null>(null);
   let editing = $state<Schedule | null>(null);
@@ -50,6 +53,7 @@
   }
 
   async function save() {
+    dictation.abort();
     busy = true;
     const ok = await app.attempt(
       () => (editing ? api.updateSchedule(editing.id, form) : api.createSchedule(project.id, form)),
@@ -129,7 +133,10 @@
 </div>
 
 <Sheet bind:open title={editing ? 'Edit job' : 'New job'}>
-  <label class="field">Name <input type="text" bind:value={form.name} placeholder="Fix merge conflicts" /></label>
+  <div class="labelled">
+    <label for="{uid}-name">Name</label>
+    <Dictated value={form.name}><input id="{uid}-name" type="text" bind:value={form.name} placeholder="Fix merge conflicts" /></Dictated>
+  </div>
   <div class="field">
     <label class="field">Cron <input type="text" class="mono" bind:value={form.cron} autocapitalize="off" spellcheck="false" /></label>
     <div class="presets">
@@ -138,7 +145,10 @@
       {/each}
     </div>
   </div>
-  <label class="field">Prompt <textarea bind:value={form.prompt} rows="4" placeholder="What the agent does on each run"></textarea></label>
+  <div class="labelled">
+    <label for="{uid}-prompt">Prompt</label>
+    <Dictated value={form.prompt}><textarea id="{uid}-prompt" bind:value={form.prompt} rows="4" placeholder="What the agent does on each run"></textarea></Dictated>
+  </div>
   <ModelPicker agent={form.agent} model={form.model} effort={form.effort} onchange={(v) => Object.assign(form, v)} />
   <label class="row"><input type="checkbox" bind:checked={form.enabled} /> Enabled</label>
   {#snippet footer()}

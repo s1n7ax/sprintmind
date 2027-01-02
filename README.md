@@ -47,6 +47,7 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
   - Give one project servers of its own on the Project tab, with their own keys and sign-ins, or approve the ones in its repository's `.mcp.json`; a project's server wins over a global one with the same name ([ADR 0024](docs/adr/0024-servers-in-a-repositorys-mcp-file-need-approval.md)).
   - The app's own MCP server holds the GitHub tokens, so agents never do ([ADR 0002](docs/adr/0002-agents-hold-no-github-credential.md)).
 - **Isolation:** one bubblewrap sandbox per run ([ADR 0003](docs/adr/0003-bubblewrap-per-run.md)).
+- **Dictation:** tap the mic in any box you write text in and speak; the words appear at the cursor for you to edit and send. It uses the browser's own speech recognition, in English, so nothing runs on the server ([ADR 0027](docs/adr/0027-dictation-uses-the-browsers-own-speech-recognition.md)). Not on iPhones and iPads yet.
 - **Push notifications:** choose which events notify you.
 - **Never exposed publicly:** on a homelab, the app is reached over Tailscale only ([ADR 0006](docs/adr/0006-tailscale-only.md)), and on your own computer only from that computer, or from your local network when you allow it ([ADR 0022](docs/adr/0022-a-local-server-is-reached-on-its-own-computer-not-over-tailscale.md)).
 

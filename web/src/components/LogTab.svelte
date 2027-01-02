@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { api, subscribe } from '../lib/api';
+  import dictation from '../lib/dictation.svelte';
   import { clock, duration, errorText, workingMs } from '../lib/format';
   import { editText, placeOf, type Target } from '../lib/outbox';
   import { outbox } from '../lib/outbox.svelte';
   import type { Run, RunEvent } from '../lib/types';
+  import Dictated from './Dictated.svelte';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
   import UnsentMessage from './UnsentMessage.svelte';
@@ -120,6 +122,7 @@
 
   function send(e: SubmitEvent) {
     e.preventDefault();
+    dictation.abort();
     const text = message.trim();
     if (!text) return;
     message = '';
@@ -189,7 +192,11 @@
 
   {#if live && live.id === runId}
     <form class="send" onsubmit={send}>
-      <input type="text" bind:value={message} placeholder="Message the agent" aria-label="Message the agent" enterkeyhint="send" />
+      <div class="grow">
+        <Dictated value={message} messageAbove>
+          <input type="text" bind:value={message} placeholder="Message the agent" aria-label="Message the agent" enterkeyhint="send" />
+        </Dictated>
+      </div>
       <button class="btn primary" type="submit" disabled={!message.trim()} aria-label="Send"><Icon name="send" size={18} /></button>
     </form>
   {/if}
@@ -355,6 +362,7 @@
   }
   .send {
     display: flex;
+    align-items: flex-end;
     gap: 8px;
     position: sticky;
     bottom: calc(var(--nav-h) + var(--safe-b));

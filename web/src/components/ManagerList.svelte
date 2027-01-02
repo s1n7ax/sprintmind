@@ -2,10 +2,12 @@
   import { onMount } from 'svelte';
   import ModelPicker from './ModelPicker.svelte';
   import DeleteConversationsSheet from './DeleteConversationsSheet.svelte';
+  import Dictated from './Dictated.svelte';
   import Icon from './Icon.svelte';
   import OpenTicket, { type OnScreen } from './OpenTicket.svelte';
   import { api, subscribe } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import dictation from '../lib/dictation.svelte';
   import { DESKTOP_QUERY, sendsOnKey } from '../lib/enterToSend';
   import { errorText, relative } from '../lib/format';
   import { dayGroups } from '../lib/manager';
@@ -84,6 +86,7 @@
   /** Opens the conversation at once; the outbox sends its first message. */
   function start(e: SubmitEvent) {
     e.preventDefault();
+    dictation.abort();
     const t = (managerPanel.texts[place] ?? '').trim();
     if (!t) return;
     managerPanel.texts[place] = '';
@@ -105,16 +108,18 @@
   <p class="muted small">Ask about this project's board, its tickets, or the environment its agents work in. The Manager looks and answers; it never changes anything.</p>
 
   <form class="panel ask" onsubmit={start}>
-    <textarea
-      bind:value={managerPanel.texts[place]}
-      rows="3"
-      placeholder="What's on the board? Why did #12 fail? Can we build this locally?"
-      aria-label="Ask the Manager"
-      onkeydown={(e) => {
-        if (!sendsOnKey(e, matchMedia(DESKTOP_QUERY).matches)) return;
-        e.preventDefault();
-        (e.currentTarget.form as HTMLFormElement).requestSubmit();
-      }}></textarea>
+    <Dictated value={managerPanel.texts[place]}>
+      <textarea
+        bind:value={managerPanel.texts[place]}
+        rows="3"
+        placeholder="What's on the board? Why did #12 fail? Can we build this locally?"
+        aria-label="Ask the Manager"
+        onkeydown={(e) => {
+          if (!sendsOnKey(e, matchMedia(DESKTOP_QUERY).matches)) return;
+          e.preventDefault();
+          (e.currentTarget.form as HTMLFormElement).requestSubmit();
+        }}></textarea>
+    </Dictated>
     <OpenTicket {ticket} />
     <details>
       <summary class="muted small">{app.agent(pick.agent)?.label ?? pick.agent} · {app.modelLabel(pick.agent, pick.model)} · {pick.effort}</summary>

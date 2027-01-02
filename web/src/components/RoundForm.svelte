@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import dictation from '../lib/dictation.svelte';
   import { errorText } from '../lib/format';
   import { progress } from '../lib/questions';
   import type { Answer, Artifact, Round, Ticket } from '../lib/types';
@@ -47,6 +48,7 @@
   }
 
   async function submit() {
+    dictation.abort();
     if (completed || submitting || !prog.complete) return;
     submitting = true;
     try {

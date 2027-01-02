@@ -1,8 +1,10 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import dictation from '../lib/dictation.svelte';
   import { filesOf, pastedFiles } from '../lib/images';
   import type { Ticket } from '../lib/types';
+  import Dictated from './Dictated.svelte';
   import Sheet from './Sheet.svelte';
   import UploadQueue, { type Queued } from './UploadQueue.svelte';
 
@@ -19,6 +21,7 @@
     onsent: (t: Ticket) => void;
   } = $props();
 
+  const noteId = $props.id();
   let open = $state(false);
   let note = $state('');
   let busy = $state(false);
@@ -36,6 +39,7 @@
   }
 
   async function send() {
+    dictation.abort();
     if (empty || uploading || failed) return;
     busy = true;
     const res = await app.attempt(
@@ -72,10 +76,12 @@
       The ticket goes back to work on the same branch{ticket.pr ? ` and PR #${ticket.pr}` : ''}: a fix run makes the change, then CI and testing run again and it
       comes back to In review. The note is posted on the PR; images stay on the board.
     </p>
-    <label class="field">
-      What should change? (required)
-      <textarea bind:value={note} rows="5" {onpaste} placeholder="What is wrong, and what you expect instead."></textarea>
-    </label>
+    <div class="labelled">
+      <label for={noteId}>What should change? (required)</label>
+      <Dictated value={note}>
+        <textarea id={noteId} bind:value={note} rows="5" {onpaste} placeholder="What is wrong, and what you expect instead."></textarea>
+      </Dictated>
+    </div>
     {#if empty}<p class="small muted" aria-live="polite">A note is required.</p>{/if}
     <UploadQueue bind:this={picker} projectId={ticket.projectId} {existing} bind:queued />
   </div>

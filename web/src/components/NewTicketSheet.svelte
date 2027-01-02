@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import dictation from '../lib/dictation.svelte';
   import { confirmStart, filesOf, pastedFiles } from '../lib/images';
   import { router } from '../lib/router.svelte';
   import type { AgentKind, LinkKind, Project, Ticket, TicketLink } from '../lib/types';
@@ -44,6 +45,7 @@
   }
 
   async function create(start: boolean) {
+    dictation.abort();
     if (!idea.trim() || uploading || failed) return;
     if (start && !confirmStart(app.state, agent, model, queued.length)) return;
     busy = true;
