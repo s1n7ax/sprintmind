@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatItems, dayGroups, deleteTitle } from './manager';
+import { chatItems, dayGroups, deleteTitle, isWaiting, newestVersion } from './manager';
 import { linkTickets } from './markdown';
 import type { RunEvent, TicketDraft } from './types';
 
@@ -29,6 +29,24 @@ describe('chatItems', () => {
   it('keeps drafts newer than the log at the end, in order', () => {
     const items = chatItems([ev(1, 'user', 1)], [draft(8, 6), draft(7, 5)]);
     expect(items.map((it) => (it.kind === 'draft' ? it.draft.id : 0))).toEqual([0, 7, 8]);
+  });
+});
+
+describe('waiting drafts', () => {
+  const draft = (id: number, more: Partial<TicketDraft> = {}): TicketDraft => ({ id, conversationId: 9, title: `d${id}`, idea: 'i', prototypes: false, createdAt: '', ...more });
+
+  it('waits until it is a ticket or redone, also after a failed create', () => {
+    const drafts = [draft(1), draft(2, { ticketId: 12 }), draft(3, { replacedBy: 4 }), draft(4, { error: 'GitHub said no' })];
+    expect(drafts.filter(isWaiting).map((d) => d.id)).toEqual([1, 4]);
+  });
+  it('follows a redone draft to its newest version', () => {
+    const drafts = [draft(1, { replacedBy: 2 }), draft(2, { replacedBy: 3 }), draft(3)];
+    expect(drafts.map((d) => newestVersion(drafts, d).id)).toEqual([3, 3, 3]);
+  });
+  it('stays on a created draft, and on a redone one whose new version has not arrived', () => {
+    const drafts = [draft(1, { ticketId: 12, replacedBy: 2 }), draft(2), draft(3, { replacedBy: 4 })];
+    expect(newestVersion(drafts, drafts[0]).id).toBe(1);
+    expect(newestVersion(drafts, drafts[2]).id).toBe(3);
   });
 });
 

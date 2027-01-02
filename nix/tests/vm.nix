@@ -165,6 +165,7 @@ pkgs.testers.runNixOSTest {
 
       with subtest("config.json follows the Config contract"):
           server.succeed("jq -e '.listen == \"127.0.0.1:7700\" and .mcpListen == \"127.0.0.1:7701\" and .maxParallelRuns == 5' ${dataDir}/config.json")
+          server.succeed("jq -e 'has(\"maxParallelBrowsers\") | not' ${dataDir}/config.json")
           server.succeed("jq -e '.githubTokenFile == \"/run/credentials/sprintmind.service/github-token\"' ${dataDir}/config.json")
           server.succeed("test -x \"$(jq -r .mcpServers.playwright.command ${dataDir}/config.json)\"")
           server.succeed("test -x \"$(jq -r .claudeBin ${dataDir}/config.json)\"")

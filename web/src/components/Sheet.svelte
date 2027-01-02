@@ -45,6 +45,8 @@
     width: 100%;
     margin: auto auto 0;
     color: inherit;
+    /* Not a scroll container: the panel starts its rise 24px lower, which would flash a scrollbar. */
+    overflow: clip;
   }
   dialog::backdrop {
     background: rgb(8 12 20 / 45%);

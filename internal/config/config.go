@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/s1n7ax/sprintmind/internal/sysstat"
 )
 
 // MCPServer is one MCP server agents may use.
@@ -25,6 +27,9 @@ type Config struct {
 	PreviewListen   string `json:"previewListen"`
 	DataDir         string `json:"dataDir"`
 	MaxParallelRuns int    `json:"maxParallelRuns"`
+	// MaxParallelBrowsers is the default parallel-browser limit; absent or 0
+	// takes it from the machine's memory (browsersForRAM).
+	MaxParallelBrowsers int `json:"maxParallelBrowsers"`
 	// CIPollSeconds is how often waiting PRs are polled (default 60).
 	CIPollSeconds int `json:"ciPollSeconds"`
 	// RunTimeoutMinutes stops a run that takes longer (default 120); a
@@ -63,8 +68,8 @@ type Config struct {
 	SandboxEnv string `json:"sandboxEnv"`
 
 	MCPServers map[string]MCPServer `json:"mcpServers"`
-	// BrowserMCPServers name the MCP servers that start a browser; runs
-	// holding one take the browser slot.
+	// BrowserMCPServers name the MCP servers that start a browser; only
+	// runs that have a browser get them.
 	BrowserMCPServers []string `json:"browserMcpServers"`
 
 	// SkillsSeedDir holds the built-in agent config (skills/ and agents/),
@@ -120,9 +125,25 @@ func (c *Config) defaults() {
 	if c.MaxParallelRuns <= 0 {
 		c.MaxParallelRuns = 5
 	}
+	if c.MaxParallelBrowsers <= 0 {
+		// Unreadable memory (0) gives the smallest default, 1.
+		ram, _ := sysstat.TotalRAM()
+		c.MaxParallelBrowsers = browsersForRAM(ram)
+	}
 	if c.RunTimeoutMinutes <= 0 {
 		c.RunTimeoutMinutes = 120
 	}
+}
+
+// ramPerBrowser is the memory one browser run is counted at: its browser,
+// its agent and the app it tests.
+const ramPerBrowser = 2 << 30
+
+// browsersForRAM is the default parallel-browser limit of a machine with ram
+// bytes of memory: one per ramPerBrowser, rounded, from 1 to 5.
+func browsersForRAM(ram uint64) int {
+	n := (ram + ramPerBrowser/2) / ramPerBrowser
+	return int(min(max(n, 1), 5))
 }
 
 // Default returns a config with every default set.

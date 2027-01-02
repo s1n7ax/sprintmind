@@ -221,9 +221,20 @@ func previewURLs(cfg config.Config) []string {
 	return out
 }
 
-// loadAuth reads the login token, creating it on first start, and the
-// session-signing secret.
+// loadAuth reads the session-signing secret and the login token, creating them
+// on first start. The token file is written last, so once it is there, the
+// secret is stored too.
 func loadAuth(ctx context.Context, st *store.Store, tokenFile string) (*api.Auth, error) {
+	secret, found, err := st.Setting(ctx, "session_secret")
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		secret = randomHex(32)
+		if err := st.SetSetting(ctx, "session_secret", secret); err != nil {
+			return nil, err
+		}
+	}
 	tok, err := config.ReadSecret(tokenFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		tok = randomHex(24)
@@ -234,16 +245,6 @@ func loadAuth(ctx context.Context, st *store.Store, tokenFile string) (*api.Auth
 	}
 	if tok == "" {
 		return nil, fmt.Errorf("login token file %s is empty", tokenFile)
-	}
-	secret, found, err := st.Setting(ctx, "session_secret")
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		secret = randomHex(32)
-		if err := st.SetSetting(ctx, "session_secret", secret); err != nil {
-			return nil, err
-		}
 	}
 	return &api.Auth{Token: tok, Secret: []byte(secret), TokenFile: tokenFile}, nil
 }

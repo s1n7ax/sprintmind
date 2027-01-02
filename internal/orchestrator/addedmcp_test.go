@@ -75,7 +75,7 @@ func wantNoSecret(t *testing.T, where, s string) {
 // A run gets every added server of the three kinds as an endpoint of the
 // app's MCP listener with its own token, and no secret of theirs appears in
 // its MCP config, its environment or any file it can read. A browser
-// server goes only to a run holding the browser slot.
+// server goes only to a run that has a browser.
 func TestAddedServersReachRunsWithoutSecrets(t *testing.T) {
 	t.Run("global", func(t *testing.T) { testNoSecrets(t, false) })
 	t.Run("project", func(t *testing.T) { testNoSecrets(t, true) })
@@ -118,7 +118,7 @@ func testNoSecrets(t *testing.T, own bool) {
 		}
 	}
 	if _, ok := cfg.MCPServers["browser-tool"]; ok {
-		t.Fatal("a run without the browser slot got a browser server")
+		t.Fatal("a run without a browser got a browser server")
 	}
 	for k, v := range r.Spec.Env {
 		wantNoSecret(t, "the run's environment variable "+k, v)
@@ -135,7 +135,7 @@ func testNoSecrets(t *testing.T, own bool) {
 	}
 	r.Sess.Finish(agent.Event{})
 
-	// A verify run holds the browser slot and gets the browser server.
+	// A verify run has a browser and gets the browser server.
 	h.newTicket(domain.Ticket{Title: "y", Status: domain.StatusReady, Stage: domain.StageJob})
 	r2 := h.nextRun()
 	raw, _ = os.ReadFile(r2.Spec.MCPConfig)

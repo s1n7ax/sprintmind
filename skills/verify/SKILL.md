@@ -63,7 +63,7 @@ git worktree add --detach <tmp>/after  HEAD
 
 - **Uncommitted work.** The gate leaves the checkout clean. If it has uncommitted changes anyway, they are part of the change: apply them to `after` (`git diff HEAD --binary | git -C <tmp>/after apply`, then copy untracked files) and say so in the report.
 - **Local config.** A fresh worktree lacks gitignored files the app needs (`.env`, `*.local.*` config). Copy them from the checkout into both sides. They are deleted with the worktrees.
-- **Both running at once.** Give each side its own port (`PORT=3001` / `PORT=3002`, `--port`), checking first that the port is free. Give each its own state: database file or schema, data dir, Docker Compose project name (`-p verify-before`), and for CLIs its own `HOME` / `XDG_*`. Never point either side at shared or production data.
+- **Both running at once.** Give each side its own port (`PORT=3001` / `PORT=3002`, `--port`), checking first that the port is free. Other runs on this machine share its ports, and may be testing the same project now: never test, stop or reuse a server you did not start, and check that the one that answers on your port is yours. Give each its own state: database file or schema, data dir, Docker Compose project name (`-p verify-before`), and for CLIs its own `HOME` / `XDG_*`. Never point either side at shared or production data.
 - **Start and wait.** Install dependencies and build in each worktree. Start servers detached from the shell (`nohup <cmd> > <log> 2>&1 &`), never as a background task of the agent, and poll the health URL or port until ready; do not just sleep.
 - **No base.** A brand-new project or file has no before. That side is "n/a, did not exist" in the report, and the test is judged on after alone.
 
