@@ -4,6 +4,8 @@
   // load, a plain text box takes its place.
   import { onMount } from 'svelte';
   import type { EditorView } from '@codemirror/view';
+  import type { TextBox } from '../lib/dictation';
+  import Dictated from './Dictated.svelte';
 
   let {
     value = $bindable(''),
@@ -26,13 +28,15 @@
 
   let host = $state<HTMLDivElement>();
   let view = $state.raw<EditorView>();
+  let box = $state.raw<TextBox>();
+  let edited: (() => void) | undefined;
   let failed = $state(false);
 
   onMount(() => {
     let gone = false;
     let made: EditorView | undefined;
     import('../lib/liveMarkdown')
-      .then(({ createMarkdownEditor }) => {
+      .then(({ createMarkdownEditor, editorBox }) => {
         if (gone || !host) return;
         made = createMarkdownEditor({
           parent: host,
@@ -41,6 +45,7 @@
           placeholder,
           onchange: (text) => {
             if (text === value) return;
+            edited?.();
             value = text;
             oninput?.();
           },
@@ -48,6 +53,10 @@
           onpaste: (e) => onpaste?.(e),
         });
         view = made;
+        box = editorBox(made, (onedit) => {
+          edited = onedit;
+          return () => (edited = undefined);
+        });
       })
       .catch(() => {
         // An old tab after an app update can no longer fetch the editor.
@@ -70,10 +79,12 @@
 
 <div class="mdfield" style:--rows={rows}>
   {#if failed}
-    <textarea bind:value {rows} {placeholder} aria-label={label} {oninput} {onblur} {onpaste}></textarea>
+    <Dictated {value}><textarea bind:value {rows} {placeholder} aria-label={label} {oninput} {onblur} {onpaste}></textarea></Dictated>
   {:else}
-    {#if !view}<div class="loading" aria-hidden="true"></div>{/if}
-    <div bind:this={host}></div>
+    <Dictated {value} {box}>
+      {#if !view}<div class="loading" aria-hidden="true"></div>{/if}
+      <div bind:this={host}></div>
+    </Dictated>
   {/if}
 </div>
 

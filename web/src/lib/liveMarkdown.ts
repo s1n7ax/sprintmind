@@ -18,6 +18,7 @@ import {
 } from '@codemirror/view';
 import { tagHighlighter, tags } from '@lezer/highlight';
 import type { SyntaxNode } from '@lezer/common';
+import type { TextBox } from './dictation';
 
 /**
  * The languages a fenced code block is coloured for, matched by the name after
@@ -293,7 +294,7 @@ const theme = EditorView.theme({
   },
   '&.cm-focused': { outline: '2px solid var(--focus)', outlineOffset: '-1px', borderColor: 'transparent' },
   '.cm-scroller': { fontFamily: 'var(--font)', lineHeight: '1.45' },
-  '.cm-content': { padding: '10px 12px', minHeight: 'calc(var(--rows, 3) * 1.45em + 20px)', caretColor: 'var(--ink)' },
+  '.cm-content': { padding: '10px var(--mic-room, 12px) 10px 12px', minHeight: 'calc(var(--rows, 3) * 1.45em + 20px)', caretColor: 'var(--ink)' },
   '.cm-line': { padding: '0' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ink)' },
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
@@ -387,4 +388,24 @@ export function createMarkdownEditor(o: MarkdownEditorOptions): EditorView {
       ],
     }),
   });
+}
+
+/** The editor as dictation writes into it. `watch` reports the user's edits; see `TextBox`. */
+export function editorBox(view: EditorView, watch: TextBox['watch']): TextBox {
+  return {
+    text: () => view.state.doc.toString(),
+    caret: () => view.state.selection.main.to,
+    write(from, to, insert, moved = () => from + insert.length) {
+      const { anchor, head } = view.state.selection.main;
+      const changed = view.state.sliceDoc(from, to) !== insert;
+      view.dispatch({
+        changes: changed ? { from, to, insert } : undefined,
+        selection: { anchor: moved(anchor), head: moved(head) },
+        // Nobody is moving the cursor of an editor without focus, so the newest words come into view here.
+        effects: changed && !view.hasFocus ? EditorView.scrollIntoView(from + insert.length) : [],
+        userEvent: 'input.dictate',
+      });
+    },
+    watch,
+  };
 }

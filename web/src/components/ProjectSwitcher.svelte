@@ -1,11 +1,13 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
+  import dictation from '../lib/dictation.svelte';
   import { errorText } from '../lib/format';
   import { tokenOwners } from '../lib/newProject';
   import { href, router } from '../lib/router.svelte';
   import type { AgentKind, GitHubRepoGroup, NewProjectResult, Project } from '../lib/types';
   import Chips from './Chips.svelte';
+  import Dictated from './Dictated.svelte';
   import ModelPicker from './ModelPicker.svelte';
   import Segments from './Segments.svelte';
   import Sheet from './Sheet.svelte';
@@ -56,6 +58,7 @@
   let name = $state('');
   let visibility = $state<'private' | 'public'>('private');
   let description = $state('');
+  const descriptionId = $props.id();
   let failed = $state('');
   let made = $state<NewProjectResult | null>(null);
 
@@ -77,6 +80,7 @@
 
   async function create(e: SubmitEvent) {
     e.preventDefault();
+    dictation.abort();
     busy = true;
     failed = '';
     try {
@@ -176,10 +180,12 @@
           <span aria-hidden="true">Visibility</span>
           <Segments label="Visibility" options={[{ value: 'private', label: 'Private' }, { value: 'public', label: 'Public' }]} value={visibility} onchange={(v) => (visibility = v)} disabled={busy} />
         </div>
-        <label class="field">
-          Description (optional)
-          <input bind:value={description} placeholder="What it is for" disabled={busy} />
-        </label>
+        <div class="labelled">
+          <label for={descriptionId}>Description (optional)</label>
+          <Dictated value={description}>
+            <input id={descriptionId} bind:value={description} placeholder="What it is for" disabled={busy} />
+          </Dictated>
+        </div>
         <p class="muted small">Defaults for new tickets</p>
         <ModelPicker {agent} {model} {effort} disabled={busy} onchange={(v) => ({ agent, model, effort } = v)} />
         <p class="muted small">GitHub creates the repository with a README, so tickets have a branch to start from.</p>

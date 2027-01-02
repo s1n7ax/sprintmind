@@ -6,6 +6,7 @@
   import { onMount, tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { app } from '../lib/app.svelte';
+  import dictation, { dictating } from '../lib/dictation.svelte';
   import { DESKTOP_QUERY } from '../lib/enterToSend';
   import { clampSpot, placeBeside, visibleBox, type Spot } from '../lib/place';
   import { currentSelection, visibility } from '../lib/selected';
@@ -32,8 +33,14 @@
   const reader = new Reader(
     typeof speechSynthesis !== 'undefined' ? speechSynthesis : undefined,
     typeof SpeechSynthesisUtterance !== 'undefined' ? (t) => new SpeechSynthesisUtterance(t) : undefined,
-    (s) => (speaking = s),
+    (s) => {
+      speaking = s;
+      if (s) dictation.abort(); // the mic would hear the reading
+    },
   );
+  $effect(() => {
+    if (dictating.listening) reader.stop();
+  });
 
   /** The selected text: inside a text field when the focus is in one, else on the page as rendered. */
   function selection(): string {

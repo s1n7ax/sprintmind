@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import ModelPicker from '../components/ModelPicker.svelte';
+  import Dictated from '../components/Dictated.svelte';
   import CiBadge from '../components/CiBadge.svelte';
   import Icon from '../components/Icon.svelte';
   import ImagesPanel from '../components/ImagesPanel.svelte';
@@ -17,6 +18,7 @@
   import Gallery from '../components/Gallery.svelte';
   import Sheet from '../components/Sheet.svelte';
   import { api, subscribe } from '../lib/api';
+  import dictation from '../lib/dictation.svelte';
   import { inReview, requestImages } from '../lib/changes';
   import { linkTickets } from '../lib/markdown';
   import { app } from '../lib/app.svelte';
@@ -36,6 +38,7 @@
 
   let { project, ticketId, tab }: { project: Project; ticketId: number; tab: string } = $props();
 
+  const uid = $props.id();
   let detail = $state<TicketDetail | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -285,6 +288,7 @@
   }
 
   async function saveEdit() {
+    dictation.abort();
     if (!editIdea.trim()) return;
     busy = true;
     const res = await app.attempt(() => api.patchTicket(ticketId, { title: editTitle.trim(), idea: editIdea.trim() }), 'Title and idea saved');
@@ -305,6 +309,7 @@
   }
 
   async function wontDo() {
+    dictation.abort();
     await act(() => api.wontDo(ticketId, reason), "Closed as won't do");
     closing = false;
   }
@@ -538,7 +543,12 @@
 
   <Sheet bind:open={editing} title="Edit title and idea">
     <p class="small muted">You can change these until the first run starts. The GitHub issue is updated too.</p>
-    <label class="field">Title <input type="text" bind:value={editTitle} placeholder="Left empty, it is taken from the idea's first line" /></label>
+    <div class="labelled">
+      <label for="{uid}-title">Title</label>
+      <Dictated value={editTitle}>
+        <input id="{uid}-title" type="text" bind:value={editTitle} placeholder="Left empty, it is taken from the idea's first line" />
+      </Dictated>
+    </div>
     <div class="field">
       Idea
       <MarkdownField bind:value={editIdea} label="Idea" rows={8} />
@@ -556,7 +566,12 @@
       questions are dropped. Reopen brings it back where it left off.
     </p>
     {#if running}<p class="warn">A run is active on this ticket. It will be stopped.</p>{/if}
-    <label class="field">Reason (optional) <textarea bind:value={reason} rows="3" placeholder="Shown on the ticket and posted to the issue"></textarea></label>
+    <div class="labelled">
+      <label for="{uid}-reason">Reason (optional)</label>
+      <Dictated value={reason}>
+        <textarea id="{uid}-reason" bind:value={reason} rows="3" placeholder="Shown on the ticket and posted to the issue"></textarea>
+      </Dictated>
+    </div>
     {#snippet footer()}
       <button class="btn" type="button" onclick={() => (closing = false)}>Cancel</button>
       <button class="btn danger grow" type="button" disabled={busy} onclick={wontDo}>{running ? 'Stop the run and close' : "Close as won't do"}</button>
