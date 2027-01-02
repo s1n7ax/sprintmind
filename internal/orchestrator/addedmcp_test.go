@@ -230,8 +230,14 @@ func TestMCPFileOnlyFromTheDefaultBranch(t *testing.T) {
 
 	start := func(tk domain.Ticket) []string {
 		tk.Status, tk.Stage = domain.StatusReady, domain.StageBuild
-		h.newTicket(tk)
+		id := h.newTicket(tk).ID
 		r := h.nextRun()
+		// An earlier ticket's run ended without its outcome, so the app starts
+		// it once more.
+		for r.Info.TicketID != id {
+			r.Sess.Finish(agent.Event{})
+			r = h.nextRun()
+		}
 		names := r.servers(t)
 		r.Sess.Finish(agent.Event{})
 		h.waitInactive(r.Info.TicketID)
