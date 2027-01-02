@@ -112,7 +112,7 @@ type fakeGitHub struct {
 	issueState map[int]string // number → "open" | "closed:<reason>" once set
 	failState  error          // returned by SetIssueState and SetPullState when set
 	failIssue  error          // returned by CreateIssue when set
-	failUpdate error          // returned by UpdateIssue when set
+	failUpdate error          // returned by UpdateIssue and UpdateIssueBody when set
 	failPull   error          // returned by Pull when set
 	titles     map[int]string // number → title
 	pulls      map[int]*PullState
@@ -185,6 +185,9 @@ func (g *fakeGitHub) UpdateIssue(_ context.Context, _ string, n int, title, body
 func (g *fakeGitHub) UpdateIssueBody(_ context.Context, _ string, n int, body string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.failUpdate != nil {
+		return g.failUpdate
+	}
 	g.issues[n] = body
 	return nil
 }

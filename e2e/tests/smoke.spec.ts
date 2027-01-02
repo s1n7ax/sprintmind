@@ -18,6 +18,15 @@ async function answers(request: APIRequestContext, id: number, n: number) {
   return rounds.find((r) => r.n === n)!.answers;
 }
 
+/** Moves the ticket on screen to the backlog, with the choice the sheet asks for. */
+async function moveToBacklog(page: Page, choice: 'Keep the work' | 'Start over') {
+  await page.getByRole('button', { name: 'Move to backlog', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Move to backlog' });
+  await sheet.getByRole('radio', { name: choice }).check();
+  await sheet.getByRole('button', { name: choice === 'Start over' ? 'Throw away and start over' : 'Move to backlog', exact: true }).click();
+  await expect(sheet).toBeHidden();
+}
+
 async function github(request: APIRequestContext) {
   return (await (await request.get(`${GH}/_control/state`)).json())['e2e/demo'];
 }
@@ -617,7 +626,7 @@ test("won't do closes a ticket and its issue, and Reopen brings it back", async 
   await expect(page.getByRole('link', { name: /Translate the README/ })).toHaveCount(0);
 });
 
-test('a ticket in a planned wait shows its progress, and Continue now and Stop work', async ({ page, request }) => {
+test('a ticket in a planned wait shows its progress, and Continue now and Move to backlog work', async ({ page, request }) => {
   await page.goto(`/#/login?token=${token}`);
   const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
   let project = projects.find((p) => p.repo === 'e2e/demo');
@@ -645,10 +654,63 @@ test('a ticket in a planned wait shows its progress, and Continue now and Stop w
   await expect.poll(runs).toBe(2);
   await expect.poll(async () => (await ticket(request, id)).inPlannedWait).toBe(true);
 
-  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await moveToBacklog(page, 'Keep the work');
   await expect.poll(async () => (await ticket(request, id)).status).toBe('backlog');
   await expect(page.getByRole('button', { name: 'Continue now', exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Handover note' })).toBeVisible();
+  await request.delete(`/api/tickets/${id}`, { headers });
+});
+
+test('a ticket goes back to the backlog with its work kept, and then starts over', async ({ page, request }) => {
+  await page.goto(`/#/login?token=${token}`);
+  const projects = (await (await request.get('/api/projects', { headers })).json()) as { id: number; repo: string }[];
+  let project = projects.find((p) => p.repo === 'e2e/demo');
+  if (!project) project = await (await request.post('/api/projects', { headers, data: { repo: 'e2e/demo', agent: 'fake' } })).json();
+  const { id, issue } = await (await request.post(`/api/projects/${project!.id}/tickets`, { headers, data: { idea: 'Sort the shelves', agent: 'fake' } })).json();
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const status = async () => (await ticket(request, id)).status;
+
+  // Never started, it has nothing to move or to throw away.
+  await page.goto(`/#/p/${project!.id}/t/${id}/questions`);
+  await expect(button('Start')).toBeVisible();
+  await expect(button('Move to backlog')).toHaveCount(0);
+  await expect(button('Start over')).toHaveCount(0);
+
+  // With its work kept, the open round comes back with Start.
+  await button('Start').click();
+  await expect.poll(status).toBe('needs_input');
+  await moveToBacklog(page, 'Keep the work');
+  await expect(button('Move to backlog')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /^Round 1 · / })).toBeVisible();
+  await page.goto(`/#/p/${project!.id}/board`);
+  await expect(page.locator('.col').getByText('Loading…')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Sort the shelves/ })).toHaveCount(0);
+  await page.goto(`/#/p/${project!.id}/t/${id}/questions`);
+  await expect(button('Edit')).toHaveCount(0);
+  await button('Start').click();
+  await expect.poll(status).toBe('needs_input');
+  await moveToBacklog(page, 'Keep the work');
+
+  // Starting over says what goes first, and the idea can be edited again.
+  await button('Start over').click();
+  const sheet = page.getByRole('dialog', { name: 'Start over' });
+  await expect(sheet.getByText('The question round and its answers')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Throw away and start over' }).click();
+  await expect(page.getByText('No questions yet.')).toBeVisible();
+  await expect(button('Start over')).toHaveCount(0);
+  await button('Edit').click();
+  const edit = page.getByRole('dialog', { name: 'Edit title and idea' });
+  await edit.getByLabel('Title').fill('Sort the shelves by size');
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(async () => (await github(request)).issues[issue].title).toBe('Sort the shelves by size');
+
+  // Its first run is kept in the log, and Start asks round 1 again.
+  await button('Start').click();
+  await expect.poll(status).toBe('needs_input');
+  await expect(button('Edit')).toHaveCount(0);
+  const d = await (await request.get(`/api/tickets/${id}`, { headers })).json();
+  expect(d.runs.map((r: { stage: string }) => r.stage)).toEqual(['explore', 'explore']);
+  expect(d.rounds.map((r: { n: number }) => r.n)).toEqual([1]);
   await request.delete(`/api/tickets/${id}`, { headers });
 });
 
@@ -695,12 +757,11 @@ test('the Backlog tab holds the tickets not started, and the board the rest', as
   await pill.getByRole('link', { name: 'Board' }).click();
   await expect(card).toBeAttached();
 
-  // One stopped while its first run works is back on the Backlog tab, and not on the board.
+  // One moved back while its first run works is on the Backlog tab, and not on the board.
   const stopped = await (await request.post(`/api/projects/${project.id}/tickets`, { headers, data: { idea: 'Feed the cat', agent: 'fake' } })).json();
   await request.post(`/api/tickets/${stopped.id}/start`, { headers });
-  // Stop is refused until the run is there, and the fake run takes only 0.3 seconds: ask often.
-  await expect.poll(async () => (await request.post(`/api/tickets/${stopped.id}/stop`, { headers })).ok(), { intervals: [20] }).toBe(true);
-  await expect.poll(async () => (await ticket(request, stopped.id)).status).toBe('backlog');
+  const moved = await request.post(`/api/tickets/${stopped.id}/backlog`, { headers, data: { startOver: false } });
+  expect((await moved.json()).status).toBe('backlog');
   const cat = page.getByRole('link', { name: /Feed the cat/ });
   await expect(cat).toHaveCount(0);
   await openBacklog();

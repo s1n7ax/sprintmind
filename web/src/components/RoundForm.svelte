@@ -11,8 +11,15 @@
   let {
     round,
     files,
+    parked = false,
     onsaved,
-  }: { round: Round; files?: Record<string, Artifact>; onsaved: (r: Round, t: Ticket, completed: boolean) => void } = $props();
+  }: {
+    round: Round;
+    files?: Record<string, Artifact>;
+    /** Whether the ticket is in the backlog, where submitting only saves. */
+    parked?: boolean;
+    onsaved: (r: Round, t: Ticket, completed: boolean) => void;
+  } = $props();
 
   // svelte-ignore state_referenced_locally
   let answers = $state<Record<string, Answer>>({ ...round.answers });
@@ -88,7 +95,7 @@
   {#if completed}
     <div class="success" role="status">
       <strong>Round {round.n} is complete.</strong>
-      <span>The ticket moved to Ready; the next agent picks it up now.</span>
+      <span>{parked ? 'The ticket stays in the backlog; Start goes on with these answers.' : 'The ticket moved to Ready; the next agent picks it up now.'}</span>
     </div>
   {/if}
 
@@ -110,6 +117,8 @@
       <p class="muted small">
         {#if !prog.complete}
           Answer every question to submit.
+        {:else if parked}
+          Submitting saves the answers. The ticket stays in the backlog until you start it.
         {:else if round.purpose === 'spend_cap'}
           Submitting is final: the answers lock and the next run starts.
         {:else}

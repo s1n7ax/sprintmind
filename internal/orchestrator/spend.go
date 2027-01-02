@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -82,11 +83,10 @@ func (o *Orchestrator) addCost(ctx context.Context, ar *activeRun, usd float64) 
 	}
 }
 
-// askSpendCap posts the spend-cap question and parks the ticket.
-func (o *Orchestrator) askSpendCap(ctx context.Context, t domain.Ticket, reason string) error {
-	if cur, err := o.st.Ticket(ctx, t.ID); err != nil || cur.WontDo() {
-		return err // closed as won't do: no more questions
-	}
+// askSpendCap posts the spend-cap question and parks the ticket, unless the
+// user moved it on meanwhile, which moved decides on its current row under
+// tmu. It reports whether it asked.
+func (o *Orchestrator) askSpendCap(ctx context.Context, t domain.Ticket, reason string, moved func(domain.Ticket) bool) (bool, error) {
 	tree := domain.QuestionTree{
 		Title: "Spend cap reached",
 		Intro: "The run paused because " + reason + ".",
@@ -100,18 +100,25 @@ func (o *Orchestrator) askSpendCap(ctx context.Context, t domain.Ticket, reason 
 			AllowOther: new(bool),
 		}},
 	}
-	if _, err := o.st.AddRound(ctx, domain.Round{TicketID: t.ID, Purpose: domain.PurposeSpendCap, Stage: t.Stage, Tree: tree}); err != nil {
-		return err
-	}
-	t, err := o.mutate(ctx, t.ID, func(c *domain.Ticket) {
+	cur, err := o.update(ctx, t.ID, func(c *domain.Ticket) error {
+		if moved(*c) {
+			return errUnchanged
+		}
+		if _, err := o.st.AddRound(ctx, domain.Round{TicketID: t.ID, Purpose: domain.PurposeSpendCap, Stage: t.Stage, Tree: tree}); err != nil {
+			return err
+		}
 		c.Status = domain.StatusNeedsInput
 		c.StatusNote = reason
+		return nil
 	})
-	if err != nil {
-		return err
+	if errors.Is(err, errUnchanged) {
+		return false, nil
 	}
-	o.notify(ctx, domain.NotifyPaused, t, "Spend cap reached: "+reason)
-	return nil
+	if err != nil {
+		return false, err
+	}
+	o.notify(ctx, domain.NotifyPaused, cur, "Spend cap reached: "+reason)
+	return true, nil
 }
 
 // applySpendAnswer acts on the spend-cap question; it reports whether the

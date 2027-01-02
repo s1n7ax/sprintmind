@@ -32,7 +32,7 @@ You answer from your phone, watch runs live, and merge when you are satisfied. *
   - Cursor API keys are added in Settings and rotate the same way.
   - Per-ticket and daily spend caps for OpenRouter.
 - **Only the AI services you allow:** switch the others off in Settings, and the app neither offers nor uses them.
-- **Live runs:** stream the log, send a message, pause, resume, stop.
+- **Live runs:** stream the log, send a message, pause, resume, or move the ticket back to the backlog.
 - **Skills:**
   - Taken from one GitHub repo you set in Settings (the Agent config repo), at the latest commit of its default branch, checked at every run start ([ADR 0012](docs/adr/0012-skills-come-from-one-github-repo.md)).
   - It has the usual agent config layout ([ADR 0013](docs/adr/0013-agent-config-repo-uses-the-usual-layout.md)): `AGENTS.md` (personal instructions), `skills/<name>/`, `agents/` (subagents) and `commands/`; every Claude Code and pi run gets all four.

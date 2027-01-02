@@ -75,14 +75,22 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 	if counted {
 		head, headKnown = o.prHead(ctx, ar)
 	}
-	if askCap && !o.rewoundDuring(ctx, ar) {
-		ar.mu.Lock()
-		ar.settled = true
-		ar.mu.Unlock()
-		if err := o.askSpendCap(ctx, ar.ticket, capped); err != nil {
+	if askCap {
+		asked, err := o.askSpendCap(ctx, ar.ticket, capped, func(c domain.Ticket) bool {
+			ar.mu.Lock()
+			defer ar.mu.Unlock()
+			if c.WontDo() || ar.parked || ar.rewoundTo != 0 {
+				return true // decided below, like the end of any other run
+			}
+			ar.settled = true
+			return false
+		})
+		if err != nil {
 			o.log.Error("ask spend cap", "err", err)
 		}
-		return
+		if asked || err != nil {
+			return
+		}
 	}
 
 	var outbox []func()
@@ -106,6 +114,17 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		o.log.Error("settle: load ticket", "err", err)
 		return
 	}
+	// Read under tmu: the user's actions set them under it.
+	ar.mu.Lock()
+	parked, startOver, rewoundTo := ar.parked, ar.startOver, ar.rewoundTo
+	ar.mu.Unlock()
+	if startOver {
+		// A tool call that was under way when the user started over may have
+		// saved work, or opened a PR, since.
+		stale := o.clearStartedOver(ctx, &t)
+		fresh := t
+		outbox = append(outbox, func() { o.undoOnGitHub(ctx, fresh, stale) })
+	}
 	if t.WontDo() || (t.Kind == domain.KindTicket && t.Status == domain.StatusDone) {
 		// Closed as won't do (or found merged) while the run was going: it
 		// stays in done, and a round the run posted meanwhile is cancelled
@@ -116,10 +135,9 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		o.bus.Publish(Message{Type: "ticket", ProjectID: t.ProjectID, TicketID: t.ID, Data: t})
 		return
 	}
-	if t.Status == domain.StatusNeedsInput {
-		// Only RewindRound puts a ticket with a run in needs_input: it stays
-		// on the reopened round, and the run's work goes once it has exited.
-		discard, err := o.settleRewound(ctx, &t)
+	if rewoundTo != 0 && !startOver {
+		// The user reopened a round: the run's work goes once it has exited.
+		discard, err := o.settleRewound(ctx, &t, rewoundTo)
 		if err != nil {
 			o.log.Error("settle: rewound ticket", "err", err)
 		}
@@ -132,11 +150,28 @@ func (o *Orchestrator) settle(ctx context.Context, ar *activeRun, final agent.Ev
 		}
 		return
 	}
+	if parked {
+		// The user moved the ticket to the backlog, and may have started it
+		// again already: it stays where they put it, however the run ended.
+		// A handover note is kept for when it continues.
+		if planned != nil && !startOver {
+			t.PlannedWait = planned
+		}
+		if reverify { // pressed during the run too; its rounds go, as below
+			if err := o.cancelOpenRounds(ctx, t.ID); err != nil {
+				o.log.Error("settle: cancel rounds after re-verify", "err", err)
+			}
+		}
+		if err := o.save(ctx, &t); err != nil {
+			o.log.Error("settle: save ticket", "err", err)
+		}
+		return
+	}
 	if t.StatusNote == laneNote {
 		t.StatusNote = "" // the lane is a fact of the working run only
 	}
 	if stop && planned != nil {
-		// The user's Stop cancels the wait; the handover note is kept for
+		// Stopping the run cancels the wait; the handover note is kept for
 		// when the ticket is started again.
 		t.PlannedWait = planned
 	}
@@ -284,13 +319,6 @@ func (o *Orchestrator) userPushed(ctx context.Context, t *domain.Ticket, head st
 	t.FixHeadSHA = ""
 	t.StartAt, t.WaitUntil = nil, nil
 	return o.cancelOpenRounds(ctx, t.ID)
-}
-
-// rewoundDuring reports whether the ticket of a run that is ending was
-// rewound to a round while it worked.
-func (o *Orchestrator) rewoundDuring(ctx context.Context, ar *activeRun) bool {
-	t, err := o.st.Ticket(ctx, ar.ticket.ID)
-	return err == nil && !t.WontDo() && t.Status == domain.StatusNeedsInput
 }
 
 // signInStopped is the error of a run whose account's sign-in or key stopped
@@ -508,7 +536,7 @@ func lastWords(s string) string {
 // endedUnfinishedBefore reports whether the run before the latest one of the
 // ticket's stage also ended without its stage's outcome.
 func (o *Orchestrator) endedUnfinishedBefore(ctx context.Context, t domain.Ticket) bool {
-	runs, err := o.st.TicketRuns(ctx, t.ID)
+	runs, err := o.st.RunsSince(ctx, t)
 	if err != nil || len(runs) < 2 {
 		return false
 	}

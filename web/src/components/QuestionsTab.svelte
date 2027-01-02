@@ -55,7 +55,7 @@
 
 <div class="qtab">
   {#each open as r (r.n)}
-    <RoundForm round={r} files={detail.roundFiles} onsaved={saved} />
+    <RoundForm round={r} parked={detail.ticket.status === 'backlog'} files={detail.roundFiles} onsaved={saved} />
   {/each}
 
   {#if !rounds.length}

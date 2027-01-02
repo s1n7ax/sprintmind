@@ -88,6 +88,8 @@ export interface Ticket {
   plannedWait?: PlannedWait;
   /** Set while the ticket waits for plannedWait's time, not for a usage limit or CI. */
   inPlannedWait?: boolean;
+  /** The last run before the ticket last started over; absent when it never did. */
+  freshAfterRun?: number;
   /** When the ticket entered Ready; absent outside Ready. */
   queuedAt?: string;
   /** Why a ticket in Ready has not started yet; absent once its run starts. */
@@ -672,7 +674,7 @@ export interface TicketDetail {
   preview?: PreviewInfo;
   /** The Manager conversation the ticket was drafted in. */
   fromConversation?: number;
-  /** Whether the title and idea can still be edited: a ticket no run has started on. */
+  /** Whether the title and idea can still be edited: a ticket no run has started on since it was created or started over. */
   editable: boolean;
 }
 

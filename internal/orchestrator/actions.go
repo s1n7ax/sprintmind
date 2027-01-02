@@ -184,7 +184,8 @@ func (o *Orchestrator) CreateTicket(ctx context.Context, projectID int64, in New
 }
 
 // TicketPatch holds the fields the user may change on a ticket. Title and
-// Idea only while no run has ever started on it (EditRefusal).
+// Idea only until its first run starts, and again after a start over
+// (EditRefusal).
 type TicketPatch struct {
 	Title      *string           `json:"title"`
 	Idea       *string           `json:"idea"`
@@ -207,7 +208,8 @@ const issueSyncNote = "could not update the GitHub issue: "
 
 // EditRefusal says why the ticket's title and idea cannot be edited, or nil
 // when they can: it is a ticket (not a job or a Manager conversation) and no
-// run of it is starting, active, or ever reached its start.
+// run of it is starting, active, or reached its start since it was created or
+// last started over.
 func (o *Orchestrator) EditRefusal(ctx context.Context, t domain.Ticket) error {
 	if t.Kind != domain.KindTicket {
 		return invalid("only a ticket's title and idea can be edited")
@@ -218,7 +220,7 @@ func (o *Orchestrator) EditRefusal(ctx context.Context, t domain.Ticket) error {
 	if busy {
 		return fmt.Errorf("%w: a run has started on it, so its title and idea can no longer be edited", ErrStarted)
 	}
-	started, err := o.st.EverStarted(ctx, t.ID)
+	started, err := o.st.EverStarted(ctx, t)
 	if err != nil {
 		return err
 	}
@@ -339,8 +341,7 @@ func (o *Orchestrator) StartTicket(ctx context.Context, id int64) (domain.Ticket
 		t.StartAt = nil
 		t.StatusNote = ""
 		t.NoProgressRuns = 0
-		queueStart(t)
-		return nil
+		return o.startNext(ctx, t)
 	})
 	if err != nil {
 		return t, err
@@ -350,6 +351,21 @@ func (o *Orchestrator) StartTicket(ctx context.Context, id int64) (domain.Ticket
 	}
 	o.Kick()
 	return t, nil
+}
+
+// startNext starts a ticket: one with an unanswered round waits for its
+// answers, any other is queued. The caller holds tmu and saves t.
+func (o *Orchestrator) startNext(ctx context.Context, t *domain.Ticket) error {
+	rd, err := o.OpenRound(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	if rd != nil {
+		t.Status, t.StatusNote = domain.StatusNeedsInput, ""
+		return nil
+	}
+	queueStart(t)
+	return nil
 }
 
 // queueStart moves a ticket that is being started to ready, or to waiting
@@ -372,10 +388,7 @@ func (o *Orchestrator) RetryTicket(ctx context.Context, id int64) (domain.Ticket
 		if t.Status != domain.StatusFailed {
 			return invalid("only failed tickets can be retried")
 		}
-		if t.Stage == domain.StageFix || t.Stage == domain.StageCI {
-			t.FixRounds = 0
-		}
-		t.LoopRuns, t.NoProgressRuns = 0, 0
+		freshTries(t)
 		if t.Stage == domain.StageCI {
 			t.Status = domain.StatusWaiting
 		} else {
@@ -448,7 +461,8 @@ func (o *Orchestrator) Answer(ctx context.Context, ticketID int64, n int, qid st
 }
 
 // Submit completes an open round whose every visible question is answered:
-// its answers lock, the ticket moves to ready and the next run is queued.
+// its answers lock, the ticket moves to ready and the next run is queued. A
+// ticket in the backlog stays there, and Start then uses the answers.
 func (o *Orchestrator) Submit(ctx context.Context, ticketID int64, n int) (AnswerResult, error) {
 	// Under tmu, only one submit completes the round, no answer lands after
 	// it, and settle sees either the open round or the resumed ticket.
@@ -524,15 +538,31 @@ func checkAnswer(q domain.Question, a domain.Answer) error {
 	return nil
 }
 
-// roundCompleted resumes a ticket whose open round was just submitted.
-// The caller holds tmu and passes the ticket's current row.
+// roundCompleted resumes a ticket whose open round was just submitted. In the
+// backlog the answers take effect on its stage, and it stays there until the
+// user (or the start time they set) starts it. The caller holds tmu and
+// passes the ticket's current row.
 func (o *Orchestrator) roundCompleted(ctx context.Context, t *domain.Ticket, rd domain.Round) error {
+	inBacklog, startAt := t.Status == domain.StatusBacklog, t.StartAt
+	if err := o.applyRound(ctx, t, rd); err != nil {
+		return err
+	}
+	if inBacklog && t.Status != domain.StatusBacklog {
+		t.Status, t.StartAt = domain.StatusBacklog, startAt
+		t.StatusNote = "answers saved; Start goes on with them"
+	}
+	return o.save(ctx, t)
+}
+
+// applyRound moves t to where a submitted round's answers send it; the
+// caller saves t.
+func (o *Orchestrator) applyRound(ctx context.Context, t *domain.Ticket, rd domain.Round) error {
 	t.StatusNote = ""
 	t.Stage = rd.Stage
 	t.Status = domain.StatusReady
 	if rd.Stage == domain.StageFix && t.PR != 0 && chosenAction(rd) == domain.OptionReverify {
 		toReverify(t, "you chose to run verify again; waiting for CI")
-		return o.save(ctx, t)
+		return nil
 	}
 	if rd.Purpose == domain.PurposeSpendCap {
 		cont, err := o.applySpendAnswer(ctx, t, rd.Answers["cap"])
@@ -544,7 +574,7 @@ func (o *Orchestrator) roundCompleted(ctx context.Context, t *domain.Ticket, rd 
 			t.StatusNote = "stopped at the spend cap"
 		}
 	}
-	return o.save(ctx, t)
+	return nil
 }
 
 // chosenAction returns the action of an option the round's answers chose

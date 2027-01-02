@@ -591,8 +591,6 @@ func (s *Server) ticketAction(action string) func(w http.ResponseWriter, r *http
 			err = s.Orch.Pause(ctx, id)
 		case "resume":
 			err = s.Orch.Resume(ctx, id)
-		case "stop":
-			err = s.Orch.Stop(ctx, id)
 		case "continue":
 			_, err = s.Orch.ContinueNow(ctx, id)
 		case "reopen":
@@ -640,6 +638,27 @@ func (s *Server) removeLink(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return ok(w, map[string]any{"links": links})
+}
+
+// moveToBacklog puts a ticket back in the backlog: {"startOver": bool}, true
+// to throw its work away and begin again from its idea.
+func (s *Server) moveToBacklog(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		StartOver bool `json:"startOver"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	// A phone that drops the request must not leave a start over half done.
+	t, err := s.Orch.MoveToBacklog(context.WithoutCancel(r.Context()), id, in.StartOver)
+	if err != nil {
+		return err
+	}
+	return ok(w, t)
 }
 
 func (s *Server) wontDo(w http.ResponseWriter, r *http.Request) error {

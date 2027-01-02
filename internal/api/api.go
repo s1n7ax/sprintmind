@@ -137,7 +137,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/tickets/{id}/reverify", s.ticketAction("reverify"))
 	h("POST /api/tickets/{id}/pause", s.ticketAction("pause"))
 	h("POST /api/tickets/{id}/resume", s.ticketAction("resume"))
-	h("POST /api/tickets/{id}/stop", s.ticketAction("stop"))
+	h("POST /api/tickets/{id}/backlog", s.moveToBacklog)
 	h("POST /api/tickets/{id}/continue", s.ticketAction("continue"))
 	h("POST /api/tickets/{id}/wont-do", s.wontDo)
 	h("POST /api/tickets/{id}/request-changes", s.requestChanges)

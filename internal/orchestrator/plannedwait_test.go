@@ -295,9 +295,9 @@ func TestContinueNow(t *testing.T) {
 	}
 }
 
-// Stop during the wait, and Stop during the run that asked for one, both put
-// the ticket in the backlog; Start goes on with the note.
-func TestStopPlannedWait(t *testing.T) {
+// A move to the backlog during the wait, or during the run that asked for
+// one, ends the wait; Start goes on with the note.
+func TestMovePlannedWaitToBacklog(t *testing.T) {
 	for name, waiting := range map[string]bool{"waiting": true, "running": false} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
@@ -310,14 +310,14 @@ func TestStopPlannedWait(t *testing.T) {
 			} else if _, err := h.o.ToolContinueLater(h.ctx, r.ID(), h.songs(300, 20*time.Hour)); err != nil {
 				t.Fatal(err)
 			}
-			if err := h.o.Stop(h.ctx, tk.ID); err != nil {
+			if _, err := h.o.MoveToBacklog(h.ctx, tk.ID, false); err != nil {
 				t.Fatal(err)
 			}
+			h.waitInactive(tk.ID)
 			got := h.waitState(tk.ID, domain.StatusBacklog, domain.StageBuild)
 			if got.InPlannedWait || got.WaitUntil != nil || got.PlannedWait == nil {
-				t.Fatalf("stopped ticket = %+v", got)
+				t.Fatalf("moved ticket = %+v", got)
 			}
-			h.waitInactive(tk.ID)
 			h.clock.Advance(21 * time.Hour)
 			h.noRun(50 * time.Millisecond)
 			if _, err := h.o.StartTicket(h.ctx, tk.ID); err != nil {

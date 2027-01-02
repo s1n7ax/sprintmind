@@ -39,6 +39,10 @@ describe('canRewind', () => {
     expect(canRewind(detail({ ticket: { pr: 4 } }), round(1))).toBe(false);
   });
 
+  it('ignores the builds from before the ticket started over', () => {
+    expect(canRewind(detail({ ticket: { freshAfterRun: 1 }, runs: [run('build', 'succeeded')] }), round(1))).toBe(true);
+  });
+
   it('refuses spend-cap rounds and won’t-do tickets', () => {
     expect(canRewind(detail(), round(2, { purpose: 'spend_cap' }))).toBe(false);
     expect(canRewind(detail({ ticket: { wontDoAt: '2026-12-02T00:00:00Z' } }), round(1))).toBe(false);

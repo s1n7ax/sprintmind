@@ -15,7 +15,7 @@ const ticketCols = `id, project_id, kind, title, idea, status, stage, agent, mod
 	issue, branch, pr, verified_sha, requirement, decisions, status_note, start_at, wait_until, fix_rounds,
 	fix_trigger, spend_usd, spend_cap_usd, job_prompt, wont_do_at, wont_do_reason, wont_do_closed_issue,
 	wont_do_closed_pr, notice_key, origin, ci_workflow_id, queued_at, fix_head_sha, loop_stage, loop_head, loop_runs,
-	planned_wait_id, in_planned_wait, no_progress_runs, schedule_id, created_at, updated_at`
+	planned_wait_id, in_planned_wait, no_progress_runs, schedule_id, fresh_after_run, created_at, updated_at`
 
 // scanTicket reads ticketCols. Of the ticket's planned wait it has only the
 // id; attachPlannedWaits reads the rest.
@@ -28,7 +28,7 @@ func scanTicket(r interface{ Scan(...any) error }) (domain.Ticket, error) {
 		&t.StatusNote, &startAt, &waitUntil, &t.FixRounds, &t.FixTrigger, &t.SpendUSD, &t.SpendCapUSD, &t.JobPrompt,
 		&wontDoAt, &t.WontDoReason, &t.WontDoClosedIssue, &t.WontDoClosedPR, &t.NoticeKey, &t.Origin, &t.CIWorkflowID, &queuedAt,
 		&t.FixHeadSHA, &t.LoopStage, &t.LoopHead, &t.LoopRuns, &plannedWait, &t.InPlannedWait, &t.NoProgressRuns,
-		&t.ScheduleID, &t.CreatedAt, &t.UpdatedAt)
+		&t.ScheduleID, &t.FreshAfterRun, &t.CreatedAt, &t.UpdatedAt)
 	if plannedWait != 0 {
 		t.PlannedWait = &domain.PlannedWait{ID: plannedWait}
 	}

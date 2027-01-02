@@ -21,7 +21,7 @@ One unit of work on a project's board, anchored to a GitHub issue, carrying its 
 _Avoid_: card, task, job (see Job)
 
 **Idea**:
-The text the user writes when creating a ticket, in markdown, saying what should change; it never changes after the ticket is created and is copied into the ticket's GitHub issue.
+The text the user writes when creating a ticket, in markdown, saying what should change, copied into the ticket's GitHub issue; it can be edited only until the ticket's first run starts, and again after a Start over until the ticket starts again.
 _Avoid_: description, body, prompt (a job's and a schedule's text)
 
 **Ticket ID**:
@@ -60,8 +60,20 @@ Where a ticket stands: backlog, needs input, ready, working, waiting, in review,
 _Avoid_: column, state
 
 **Backlog**:
-A project's tickets that nothing works on until the user starts them or their start time comes: new ones not started yet, and ones the user stopped or reopened. They are on their own tab, not on the board.
+A project's tickets that nothing works on until the user starts them or their start time comes: new ones not started yet, and ones the user moved back or reopened. They are on their own tab, not on the board.
 _Avoid_: backlog column, icebox, to-do list
+
+**Move to backlog**:
+The user's action that puts a started ticket or job back in the backlog, ending its run if one works; for a ticket with work to lose, the user picks Keep the work or Start over.
+_Avoid_: stop (a ticket; a run is stopped), park, shelve, reopen (a won't-do ticket is reopened)
+
+**Keep the work**:
+Moving a ticket to the backlog with everything it has, so that starting it continues where it was.
+_Avoid_: soft reset, pause (a run the user paused)
+
+**Start over**:
+Moving a ticket to the backlog and throwing away all that its runs and the user's answers made, its open pull request closed, so that it begins again from its idea.
+_Avoid_: reset, restart (the server restarts), rewind (goes back to one round), retry
 
 **Waiting on you**:
 A ticket or job in needs input, in review or failed: the statuses where nothing moves until the user acts. Each project's count of them is kept per status and shown in that status's color.
