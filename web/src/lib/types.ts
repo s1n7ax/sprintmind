@@ -501,6 +501,12 @@ export interface Settings {
   maxParallelRunsDefault: number;
   /** Whether a parallel-run limit is set in Settings. */
   maxParallelRunsSet: boolean;
+  /** The parallel-browser limit that applies: the Settings value when set, else the server's default. */
+  maxParallelBrowsers: number;
+  /** The server's default parallel-browser limit: from its configuration, or worked out from its memory. */
+  maxParallelBrowsersDefault: number;
+  /** Whether a parallel-browser limit is set in Settings. */
+  maxParallelBrowsersSet: boolean;
   /** The question lane: how many explore and design runs may work on top of the parallel-run limit; 0 is off. */
   questionLaneRuns: number;
   /** Default minutes a run may take, from the server configuration. */
@@ -836,6 +842,8 @@ export interface SettingsPatch {
   skillsRepo?: string;
   /** Sets the parallel-run limit (1–20); 0 goes back to the server configuration's. */
   maxParallelRuns?: number;
+  /** Sets the parallel-browser limit (1–20); 0 goes back to the server's default. */
+  maxParallelBrowsers?: number;
   /** Sets the question lane's size (0–5); 0 turns it off. */
   questionLaneRuns?: number;
   /** Switches these AI services on and every other one off; at least one must stay on. */

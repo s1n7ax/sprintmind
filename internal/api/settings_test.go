@@ -25,6 +25,7 @@ func TestSettingsParallelLimit(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
 	cfg.MaxParallelRuns = 3
+	cfg.MaxParallelBrowsers = 2
 	o := orchestrator.New(orchestrator.Options{Config: cfg, Store: st})
 	h := (&Server{Auth: &Auth{Token: "tok", Secret: []byte("s")}, Orch: o, Store: st}).Handler()
 	do := func(method, body string) (int, string, Settings) {
@@ -73,6 +74,27 @@ func TestSettingsParallelLimit(t *testing.T) {
 
 	_, _, s = do("PUT", `{"maxParallelRuns":0}`)
 	want(s, 3, 3, false)
+
+	// The parallel-browser limit works the same way.
+	wantBrowsers := func(s Settings, n int, set bool) {
+		t.Helper()
+		if s.MaxParallelBrowsers != n || s.MaxParallelBrowsersDefault != 2 || s.MaxParallelBrowsersSet != set {
+			t.Fatalf("settings = %+v, want browser limit %d (default 2, set %v)", s, n, set)
+		}
+	}
+	wantBrowsers(s, 2, false)
+	_, _, s = do("PUT", `{"maxParallelBrowsers":4}`)
+	wantBrowsers(s, 4, true)
+	for _, bad := range []string{`{"maxParallelBrowsers":21,"dailyCapUsd":9}`, `{"maxParallelBrowsers":-1,"dailyCapUsd":9}`} {
+		code, body, _ := do("PUT", bad)
+		if code != http.StatusBadRequest || !strings.Contains(body, "0 (the server default) to 20") {
+			t.Fatalf("PUT %s = %d %s, want 400 with the allowed range", bad, code, body)
+		}
+	}
+	_, _, s = do("GET", "")
+	wantBrowsers(s, 4, true)
+	_, _, s = do("PUT", `{"maxParallelBrowsers":0}`)
+	wantBrowsers(s, 2, false)
 
 	// The question lane: 1 by default, 0 turns it off, out of range refused.
 	if s.QuestionLaneRuns != 1 {

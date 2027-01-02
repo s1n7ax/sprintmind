@@ -184,6 +184,9 @@ const settings = {
   maxParallelRuns: 5,
   maxParallelRunsDefault: 5,
   maxParallelRunsSet: false,
+  maxParallelBrowsers: 2,
+  maxParallelBrowsersDefault: 2,
+  maxParallelBrowsersSet: false,
   questionLaneRuns: 1,
   runTimeoutMinutes: 120,
   dailyCapUsd: 5,
@@ -1464,6 +1467,10 @@ on('PUT', '/api/settings', (_m, b) => {
     const n = b.maxParallelRuns;
     if (!Number.isInteger(n) || n < 0 || n > 20) throw new ApiError(400, 'maxParallelRuns must be 0 (the server default) to 20');
   }
+  if (b.maxParallelBrowsers !== undefined) {
+    const n = b.maxParallelBrowsers;
+    if (!Number.isInteger(n) || n < 0 || n > 20) throw new ApiError(400, 'maxParallelBrowsers must be 0 (the server default) to 20');
+  }
   if (b.questionLaneRuns !== undefined) {
     const n = b.questionLaneRuns;
     if (!Number.isInteger(n) || n < 0 || n > 5) throw new ApiError(400, 'questionLaneRuns must be 0 (no question lane) to 5');
@@ -1482,6 +1489,10 @@ on('PUT', '/api/settings', (_m, b) => {
   if (b.maxParallelRuns !== undefined) {
     settings.maxParallelRunsSet = b.maxParallelRuns > 0;
     settings.maxParallelRuns = b.maxParallelRuns || settings.maxParallelRunsDefault;
+  }
+  if (b.maxParallelBrowsers !== undefined) {
+    settings.maxParallelBrowsersSet = b.maxParallelBrowsers > 0;
+    settings.maxParallelBrowsers = b.maxParallelBrowsers || settings.maxParallelBrowsersDefault;
   }
   if (b.questionLaneRuns !== undefined) settings.questionLaneRuns = b.questionLaneRuns;
   return settings;
