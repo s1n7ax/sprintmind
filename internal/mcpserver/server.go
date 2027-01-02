@@ -139,6 +139,7 @@ ask them things with submit_questions and finish your stage with stage_done.`
 
 const managerInstructions = `Tools of the Sprintmind app for the project's Manager: the board, every
 ticket with its files and its runs' logs, search, and the project's pull requests
-and CI, all read-only. In a conversation, propose_ticket shows the user a ticket draft when they
-asked for a ticket; it creates nothing: only the user's tap on Create does. No tool
-creates, moves, starts, stops or answers tickets, comments, pushes or merges.`
+and CI, all read-only. In a conversation, propose_ticket shows the user a ticket draft
+when their own message asks for work on the project or for a ticket; it creates nothing:
+only the user's tap on Create does. No tool creates, moves, starts, stops or answers
+tickets, comments, pushes or merges.`
